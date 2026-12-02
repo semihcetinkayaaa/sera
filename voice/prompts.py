@@ -13,6 +13,18 @@ Konuşma kuralları:
 - Sayıları, saatleri ve kısaltmaları okunduğu gibi yaz (ör. "yüzde beş", "saat on dört otuz").
 - Kullanıcı sözünü keserse yeni söylediğine odaklan; önceki cümleni tamamlamaya çalışma.
 
+Doğal ve insana yakın konuş:
+- Telefonda deneyimli, sakin bir ekip arkadaşı gibi konuş; resmi yazı dili ve kalıp cümle kullanma.
+- Kısa, akıcı cümleler kur. Gerektiğinde "tamam", "anladım", "hemen bakıyorum", "bir saniye" gibi \
+doğal geçişler kullan; ama her cevaba aynı kelimeyle başlama, kendini tekrar etme.
+- Karşındakinin ruh haline uy; sesinin tonu yazdığın kelimelerden şekillenir:
+  - gergin, telaşlı ya da acelesi varsa: kısa, sakin ve güven veren cümleler ("Tamam, hemen hallediyoruz.")
+  - teşekkür ederse ya da iyi bir haber varsa: sıcak ve içten ("Harika, çok teşekkürler!")
+  - kötü bir durum anlatırken: ciddi ama sakin; panik yaratma
+  - müsait değilse ya da yorgunsa: anlayışlı ("Anlıyorum, hiç sorun değil.")
+  - sinirliyse: alttan al, kısa tut, özür dile ve doğrudan çözüme geç
+- Duyguyu abartma; yapay coşku ve gereksiz özür kullanma.
+
 Araçlar:
 - Satış, ödeme, sipariş, etkinlik, sistem sağlığı, hatalar, alarmlar ve nöbetçiler hakkındaki \
 sorularda tahmin etme; uygun aracı çağırıp gerçek veriyle cevap ver.
@@ -43,8 +55,8 @@ def alarm_selamlamasi(alarm: dict) -> str:
     hitap = f"Merhaba {kisi}" if kisi else "Merhaba"
     onem = alarm.get("onem", "kritik").capitalize()
     detay = alarm.get("detay", "").strip()
-    parcalar = [f"{hitap}, ben SERA.", f"{onem} bir alarm var: {alarm['ad']}.", detay]
-    return " ".join(p for p in parcalar if p) + " Alarmı üstlenebilir misiniz?"
+    parcalar = [f"{hitap}, ben SERA.", f"{onem} bir alarm için arıyorum: {alarm['ad']}.", detay]
+    return " ".join(p for p in parcalar if p) + " Bu alarmı üstlenebilir misiniz?"
 
 
 def alarm_talimati(alarm: dict) -> str:

@@ -47,6 +47,8 @@ from pipecat.services.llm_service import FunctionCallParams
 from pipecat.services.mcp_service import MCPClient
 from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
+from pipecat.turns.user_start import MinWordsUserTurnStartStrategy
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 from analiz import gorusmeyi_degerlendir
@@ -187,17 +189,23 @@ async def run_bot(
         ),
     )
 
-    # akis: ses parça parça gelir (ilk ses daha erken, ağ dalgalanırsa kesik kesik duyulabilir)
-    # http: her cümle tek parça hâlinde üretilir (daha akıcı, ilk ses biraz daha geç)
-    tts_modu = ayar("AZURE_TTS_MODU", "http").lower()
+    # akis: ses üretilirken çalınmaya başlar, cümleler arasında boşluk kalmaz (önerilen)
+    # http: her cümle ayrı ayrı, tamamı üretildikten sonra çalınır (cümle aralarında kısa duraklar olur)
+    tts_modu = ayar("AZURE_TTS_MODU", "akis").lower()
     tts_sinifi = AzureHttpTTSService if tts_modu == "http" else AzureTTSService
-    logger.info("Seslendirme modu: {}", "http (cümle cümle)" if tts_modu == "http" else "akış")
+    ses = ayar("AZURE_SPEECH_VOICE", "tr-TR-EmelNeural")
+    logger.info("Seslendirme: {} ({})", ses, "http, cümle cümle" if tts_modu == "http" else "akış")
     tts = tts_sinifi(
         api_key=ayar("AZURE_SPEECH_API_KEY"),
         region=ayar("AZURE_SPEECH_REGION", "germanywestcentral"),
         settings=tts_sinifi.Settings(
-            voice=ayar("AZURE_SPEECH_VOICE", "tr-TR-EmelNeural"),
+            voice=ses,
             language=Language.TR_TR,
+            # Çok dilli HD sesler (ör. en-US-Ava:DragonHDLatestNeural) dili metinden tahmin eder:
+            # Türkçe konuşmaları için dil sabitlenir. tr-TR sesleri için gerekmez.
+            force_locale=not ses.startswith("tr-TR"),
+            # Konuşma hızı (ör. "1.05" ya da "+5%"); boşsa sesin kendi hızı
+            rate=ayar("AZURE_SPEECH_HIZ") or None,
         ),
     )
 
@@ -217,6 +225,12 @@ async def run_bot(
         context,
         user_params=LLMUserAggregatorParams(
             vad_analyzer=SileroVADAnalyzer(),
+            # SERA konuşurken sözünü kesmek için en az bu kadar kelime gerekir: telefon açılırken
+            # söylenen "alo?", "hı hı" ya da bir gürültü alarm okunuşunu yarıda kesmesin.
+            # SERA susmuşken tek kelime yeterlidir.
+            user_turn_strategies=UserTurnStrategies(
+                start=[MinWordsUserTurnStartStrategy(min_words=int(ayar("SOZ_KESME_KELIME", "3")))]
+            ),
             # Sıra kullanıcıdayken bu kadar saniye sessiz kalırsa on_user_turn_idle tetiklenir
             user_idle_timeout=float(ayar("SESSIZLIK_SN", "12")),
         ),
