@@ -19,6 +19,8 @@ import anthropic
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from maliyet import KullanimSayaci, kullanim_ve_maliyet
+
 KAYIT_KLASORU = Path(__file__).parent / "gorusmeler"
 
 
@@ -104,7 +106,9 @@ def gorusme_dokumu(mesajlar: list[Any]) -> list[dict[str, str]]:
     return dokum
 
 
-async def _claude_analizi(dokum: list[dict[str, str]], alarm: dict | None) -> GorusmeAnalizi:
+async def _claude_analizi(
+    dokum: list[dict[str, str]], alarm: dict | None
+) -> tuple[GorusmeAnalizi, dict[str, Any]]:
     client = anthropic.AsyncAnthropic(api_key=os.getenv("ANTHROPIC_API_KEY") or None)
     girdi = {
         "alarm": alarm or "Bu görüşmede alarm yok.",
@@ -122,7 +126,15 @@ async def _claude_analizi(dokum: list[dict[str, str]], alarm: dict | None) -> Go
     )
     if yanit.stop_reason == "refusal" or yanit.parsed_output is None:
         raise RuntimeError(f"Analiz üretilemedi (stop_reason={yanit.stop_reason})")
-    return yanit.parsed_output
+    u = yanit.usage
+    kullanim = {
+        "model": yanit.model,  # yedek (fallback) model devreye girdiyse onun adı
+        "giris": u.input_tokens,
+        "cikis": u.output_tokens,
+        "onbellek_okuma": u.cache_read_input_tokens or 0,
+        "onbellek_yazma": u.cache_creation_input_tokens or 0,
+    }
+    return yanit.parsed_output, kullanim
 
 
 async def _webhooka_gonder(kayit: dict) -> None:
@@ -148,6 +160,7 @@ async def gorusmeyi_degerlendir(
     baslangic: float | None,
     alarm: dict | None,
     oturum: str | None,
+    sayac: KullanimSayaci | None = None,
 ) -> dict:
     """Görüşmeyi analiz eder, voice/gorusmeler/ altına kaydeder, varsa webhook'a gönderir."""
     dokum = gorusme_dokumu(mesajlar)
@@ -164,9 +177,11 @@ async def gorusmeyi_degerlendir(
             yapilacaklar=[],
         )
         hata = None
+        analiz_kullanimi = None
     else:
+        analiz_kullanimi = None
         try:
-            analiz, hata = await _claude_analizi(dokum, alarm), None
+            (analiz, analiz_kullanimi), hata = await _claude_analizi(dokum, alarm), None
         except Exception as e:
             logger.error("Görüşme analizi başarısız: {}", e)
             # Analiz yoksa güvenli taraf: alarm sahipsiz sayılır (yedek aranır)
@@ -180,21 +195,29 @@ async def gorusmeyi_degerlendir(
             )
             hata = str(e)[:300]
 
+    sure_sn = round(time.time() - baslangic) if baslangic else None
+    kullanim, maliyet = kullanim_ve_maliyet(sayac, sure_sn, analiz_kullanimi)
     kayit = {
         "gorusme_id": oturum or str(uuid.uuid4()),
         "bitis": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "sure_sn": round(time.time() - baslangic) if baslangic else None,
+        "sure_sn": sure_sn,
         "alarm": alarm,
         "kullanici_konusma_sayisi": len(kullanici_sozleri),
         "kullanilan_araclar": araclar,
         "analiz": analiz.model_dump(),
         "analiz_hatasi": hata,
+        "kullanim": kullanim,
+        "maliyet": maliyet,
         "dokum": dokum,
     }
     KAYIT_KLASORU.mkdir(exist_ok=True)
     dosya = KAYIT_KLASORU / f"{datetime.now():%Y%m%d-%H%M%S}-{kayit['gorusme_id'][:8]}.json"
     dosya.write_text(json.dumps(kayit, ensure_ascii=False, indent=2), encoding="utf-8")
     logger.info("📋 Görüşme sonucu: {} — {}", analiz.karar, analiz.ozet)
+    tl = f" (≈ {maliyet['toplam_tl']:.2f} TL)" if "toplam_tl" in maliyet else ""
+    logger.info("💰 Tahmini maliyet: ${:.4f}{}", maliyet["toplam"], tl)
+    for kalem, tutar in maliyet["kalemler"].items():
+        logger.info("   {}: {}", kalem, f"${tutar:.5f}" if isinstance(tutar, float) else tutar)
     logger.info("   Kayıt: {}", dosya)
     await _webhooka_gonder(kayit)
     return kayit

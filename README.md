@@ -40,6 +40,8 @@ Görüşme bitince döküm Claude ile değerlendirilir ve `voice/gorusmeler/` al
 | `analiz.alarm_kabul` / `analiz.yedegi_ara` | Alarm görüşmelerinde açık kabul / yedek isteği |
 | `analiz.ozet`, `gerekce`, `yapilacaklar` | Türkçe özet, kararın dayanağı, söz verilen işler |
 | `sure_sn`, `kullanici_konusma_sayisi`, `kullanilan_araclar` | Koddan ölçülen bilgiler |
+| `kullanim` | Claude token’ları (konuşma + analiz), Azure karakter, Deepgram ses saniyesi |
+| `maliyet` | Kalem kalem tahmini USD tutarı ve toplam (`USD_TRY` verilirse TL); fiyatlar `voice/maliyet.py` |
 
 Emin olunamayan durumda karar `ustlenmedi` olur (alarm sahipsiz kalmasın diye yedek aranır).
 Telefonsuz denemek için `.env` içinde `SERA_TEST_ALARM=1`: SERA görüşmeyi bir alarm okuyarak açar.

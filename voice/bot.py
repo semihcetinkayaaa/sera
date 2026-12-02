@@ -45,6 +45,7 @@ from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
 from analiz import gorusmeyi_degerlendir
+from maliyet import KullanimSayaci
 from prompts import SELAMLAMA, SISTEM_TALIMATI, TEST_ALARMI, alarm_selamlamasi, alarm_talimati
 
 load_dotenv(override=True)
@@ -195,6 +196,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     # Gecikme ölçümü: kullanıcı sustuktan SERA konuşmaya başlayana kadar geçen süre
     gecikme = UserBotLatencyObserver()
+    sayac = KullanimSayaci()  # token, ses süresi, karakter → maliyet
 
     @gecikme.event_handler("on_latency_measured")
     async def on_latency_measured(observer, saniye: float):
@@ -208,7 +210,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     worker = PipelineWorker(
         pipeline,
         params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
-        observers=[gecikme],
+        observers=[gecikme, sayac],
     )
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
@@ -247,7 +249,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         # Görüşme bitti: özet + karar. Görev iptal edilse bile analiz tamamlansın diye ayrı görevde.
         analiz = asyncio.ensure_future(
             gorusmeyi_degerlendir(
-                context.get_messages(), baslangic=baslangic, alarm=alarm, oturum=runner_args.session_id
+                context.get_messages(),
+                baslangic=baslangic,
+                alarm=alarm,
+                oturum=runner_args.session_id,
+                sayac=sayac,
             )
         )
         try:
