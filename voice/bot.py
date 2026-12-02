@@ -11,6 +11,9 @@ Sonra tarayıcıda http://localhost:7860 adresini açıp "Connect" butonuna bas�
 
 import os
 import sys
+import wave
+from datetime import datetime
+from pathlib import Path
 
 from dotenv import load_dotenv
 from loguru import logger
@@ -26,6 +29,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
     UserTurnStoppedMessage,
 )
+from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.anthropic.llm import AnthropicLLMService
@@ -38,6 +42,18 @@ from pipecat.workers.runner import WorkerRunner
 from prompts import SELAMLAMA, SISTEM_TALIMATI
 
 load_dotenv(override=True)
+
+
+def windows_zamanlayicisini_hassaslastir() -> None:
+    """Windows'ta zamanlayıcı varsayılan olarak ~15 ms adımlarla çalışır; 10 ms'lik ses paketleri
+    düzensiz gönderilir ve ses cızırtılı/kesik duyulur. 1 ms hassasiyet bunu giderir (Linux'ta gerekmez)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.winmm.timeBeginPeriod(1)
+
+
+windows_zamanlayicisini_hassaslastir()
 
 GEREKLI = ("DEEPGRAM_API_KEY", "ANTHROPIC_API_KEY", "AZURE_SPEECH_API_KEY")
 
@@ -95,6 +111,26 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()),
     )
 
+    # İsteğe bağlı ses kaydı (SES_KAYDI=1): SERA'nın ürettiği ses ve kullanıcının sesi ayrı WAV dosyalarına.
+    # Teşhis için: kayıttaki SERA sesi temizse cızırtı üretimde değil, iletimde/çalmada demektir.
+    kayit = AudioBufferProcessor(auto_start_recording=True) if ayar("SES_KAYDI") == "1" else None
+    if kayit:
+
+        @kayit.event_handler("on_track_audio_data")
+        async def on_track_audio_data(processor, kullanici: bytes, sera: bytes, sample_rate: int, kanal: int):
+            klasor = Path(__file__).parent / "recordings"
+            klasor.mkdir(exist_ok=True)
+            zaman = datetime.now().strftime("%Y%m%d-%H%M%S")
+            for ad, ses in (("sera", sera), ("kullanici", kullanici)):
+                if ses:
+                    dosya = klasor / f"{zaman}-{ad}.wav"
+                    with wave.open(str(dosya), "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(sample_rate)
+                        wf.writeframes(ses)
+                    logger.info("Ses kaydı: {}", dosya)
+
     pipeline = Pipeline(
         [
             transport.input(),
@@ -103,6 +139,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             llm,
             tts,
             transport.output(),
+            *([kayit] if kayit else []),
             assistant_aggregator,
         ]
     )
@@ -155,7 +192,13 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 async def bot(runner_args: RunnerArguments):
     """Pipecat geliştirme sunucusunun her yeni bağlantıda çağırdığı giriş noktası."""
     transport_params = {
-        "webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+        "webrtc": lambda: TransportParams(
+            audio_in_enabled=True,
+            audio_out_enabled=True,
+            # Sesi 100 ms'lik parçalarla gönder (varsayılan 40 ms): gönderim kuyruğu boşalıp
+            # araya sessizlik girmesin
+            audio_out_10ms_chunks=int(ayar("SES_PARCA_10MS", "10")),
+        ),
     }
     transport = await create_transport(runner_args, transport_params)
     await run_bot(transport, runner_args)
