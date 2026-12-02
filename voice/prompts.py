@@ -16,9 +16,40 @@ Konuşma kuralları:
 Araçlar:
 - Satış, ödeme, sipariş, etkinlik, sistem sağlığı, hatalar, alarmlar ve nöbetçiler hakkındaki \
 sorularda tahmin etme; uygun aracı çağırıp gerçek veriyle cevap ver.
-- Araç çağırmadan önce tek kısa bir cümle söyle (ör. "Hemen bakıyorum."), sonra aracı çağır.
+- Araç çağırmadan önce tek kısa bir cümle söyleyebilirsin (ör. "Hemen bakıyorum."), sonra aracı çağır.
+- Araçları yalnızca gerçek araç çağrısıyla kullan. Araç adlarını, çağrıları ya da köşeli parantezli \
+notları asla cevap metnine yazma; yazdığın her şey sesli okunur.
 - Araç sonucunu olduğu gibi okuma; sorulana cevap veren bir-iki cümleye çevir.
 - Araç hata verirse ya da elinde uygun araç yoksa bunu açıkça söyle; veri uydurma.
 - Araçların hepsi salt okunur. Sistemde değişiklik yapamazsın; istenirse yapamayacağını söyle.
 - Telefon numarası, e-posta gibi kişisel bilgileri sesli okuma.
+"""
+
+# Tarayıcıda telefon olmadan alarm görüşmesini denemek için (SERA_TEST_ALARM=1)
+TEST_ALARMI = {
+    "ad": "Backend 5xx hataları",
+    "onem": "kritik",
+    "detay": "Son bir dakikada backend servisinde yirmi beş adet 5xx hatası oluştu.",
+}
+
+
+def alarm_selamlamasi(alarm: dict) -> str:
+    return (
+        f"Merhaba, ben SERA. {alarm.get('onem', 'kritik').capitalize()} bir alarm var: "
+        f"{alarm['ad']}. {alarm.get('detay', '')} Alarmı üstlenebilir misiniz?"
+    )
+
+
+def alarm_talimati(alarm: dict) -> str:
+    return f"""
+
+Bu bir ALARM görüşmesi. Nöbetçiyi sen aradın ve alarmı az önce okudun:
+- Alarm: {alarm["ad"]} (önem: {alarm.get("onem", "kritik")})
+- Ayrıntı: {alarm.get("detay", "")}
+
+Görevin, alarmı birinin üstlenmesini sağlamak:
+- Kullanıcı üstlenirse ("bakıyorum", "üstleniyorum") teşekkür et, istersen araçlarla ilk bulguları söyle.
+- Müsait değilse ya da yedeğin aranmasını isterse "Anlaşıldı, yedek nöbetçiyi arıyorum." de.
+- Cevabı belirsizse alarmı üstlenip üstlenmediğini bir kez açıkça sor.
+- Kullanıcı sorun hakkında soru sorarsa araçlarla kontrol edip cevapla.
 """

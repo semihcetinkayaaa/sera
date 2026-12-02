@@ -27,3 +27,19 @@ uv run bot.py -t webrtc
 
 Tarayıcıda http://localhost:7860 → **Connect**. Mikrofon izni verin; SERA selam verir.
 Terminalde her cevabın gecikmesi (ms) ve parça parça dökümü görünür.
+
+## Görüşme sonu analizi
+
+Görüşme bitince döküm Claude ile değerlendirilir ve `voice/gorusmeler/` altına JSON olarak yazılır
+(kişisel veri içerir, git'e girmez). `ANALIZ_WEBHOOK_URL` doluysa aynı kayıt oraya POST edilir
+(`ANALIZ_WEBHOOK_SECRET` ile `X-Sera-Imza: sha256=<hmac>` imzası).
+
+| Alan | Anlamı |
+|---|---|
+| `analiz.karar` | `ustlendi` · `yedek_istendi` · `ustlenmedi` · `alarm_yok` · `konusulmadi` |
+| `analiz.alarm_kabul` / `analiz.yedegi_ara` | Alarm görüşmelerinde açık kabul / yedek isteği |
+| `analiz.ozet`, `gerekce`, `yapilacaklar` | Türkçe özet, kararın dayanağı, söz verilen işler |
+| `sure_sn`, `kullanici_konusma_sayisi`, `kullanilan_araclar` | Koddan ölçülen bilgiler |
+
+Emin olunamayan durumda karar `ustlenmedi` olur (alarm sahipsiz kalmasın diye yedek aranır).
+Telefonsuz denemek için `.env` içinde `SERA_TEST_ALARM=1`: SERA görüşmeyi bir alarm okuyarak açar.

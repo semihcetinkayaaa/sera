@@ -9,8 +9,10 @@ Zincir:  mikrofon → Deepgram (konuşma → yazı) → Claude (cevap) → Azure
 Sonra tarayıcıda http://localhost:7860 adresini açıp "Connect" butonuna basın.
 """
 
+import asyncio
 import os
 import sys
+import time
 import wave
 from datetime import datetime
 from pathlib import Path
@@ -42,7 +44,8 @@ from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
-from prompts import SELAMLAMA, SISTEM_TALIMATI
+from analiz import gorusmeyi_degerlendir
+from prompts import SELAMLAMA, SISTEM_TALIMATI, TEST_ALARMI, alarm_selamlamasi, alarm_talimati
 
 load_dotenv(override=True)
 
@@ -96,8 +99,23 @@ async def araclari_baglan() -> ToolsSchema | None:
         return None
 
 
+def gorusme_alarmi(runner_args: RunnerArguments) -> dict | None:
+    """Görüşmenin alarmı: istek gövdesindeki "alarm" alanı ya da SERA_TEST_ALARM=1 ile test alarmı."""
+    govde = runner_args.body if isinstance(runner_args.body, dict) else {}
+    alarm = govde.get("alarm")
+    if isinstance(alarm, dict) and alarm.get("ad"):
+        return alarm
+    return dict(TEST_ALARMI) if ayar("SERA_TEST_ALARM") == "1" else None
+
+
 async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> None:
-    logger.info("SERA görüşmesi başlıyor (model: {})", ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"))
+    alarm = gorusme_alarmi(runner_args)
+    logger.info(
+        "SERA görüşmesi başlıyor (model: {}, {})",
+        ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"),
+        f"alarm: {alarm['ad']}" if alarm else "alarm yok",
+    )
+    baslangic: float | None = None
 
     stt = DeepgramSTTService(
         api_key=ayar("DEEPGRAM_API_KEY"),
@@ -111,7 +129,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         api_key=ayar("ANTHROPIC_API_KEY"),
         settings=AnthropicLLMService.Settings(
             model=ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"),
-            system_instruction=SISTEM_TALIMATI,
+            system_instruction=SISTEM_TALIMATI + (alarm_talimati(alarm) if alarm else ""),
         ),
     )
 
@@ -198,10 +216,16 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
         # Sabit selamlama: modeli beklemeden hemen konuşur, metin bağlama da eklenir
-        await worker.queue_frames([TTSSpeakFrame(SELAMLAMA)])
+        # Metin bağlama doğrudan eklenir: kullanıcı selamlamanın sözünü kesse de (alarm okunurken
+        # "tamam bakıyorum" demek gibi) döküm ve model alarmın okunduğunu bilir
+        metin = alarm_selamlamasi(alarm) if alarm else SELAMLAMA
+        context.add_message({"role": "assistant", "content": metin})
+        await worker.queue_frames([TTSSpeakFrame(metin, append_to_context=False)])
 
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
+        nonlocal baslangic
+        baslangic = time.time()
         logger.info("Tarayıcı bağlandı")
 
     @transport.event_handler("on_client_disconnected")
@@ -217,7 +241,19 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     async def on_assistant_turn_stopped(aggregator, message: AssistantTurnStoppedMessage):
         logger.info("🤖 SERA: {}", message.content)
 
-    await runner.run()
+    try:
+        await runner.run()
+    finally:
+        # Görüşme bitti: özet + karar. Görev iptal edilse bile analiz tamamlansın diye ayrı görevde.
+        analiz = asyncio.ensure_future(
+            gorusmeyi_degerlendir(
+                context.get_messages(), baslangic=baslangic, alarm=alarm, oturum=runner_args.session_id
+            )
+        )
+        try:
+            await asyncio.shield(analiz)
+        except Exception as e:
+            logger.exception("Görüşme sonu analizi çalışmadı: {}", e)
 
 
 async def bot(runner_args: RunnerArguments):
