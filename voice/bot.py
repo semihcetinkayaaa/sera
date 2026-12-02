@@ -29,7 +29,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.anthropic.llm import AnthropicLLMService
-from pipecat.services.azure.tts import AzureTTSService
+from pipecat.services.azure.tts import AzureHttpTTSService, AzureTTSService
 from pipecat.services.deepgram.stt import DeepgramSTTService
 from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
@@ -75,10 +75,15 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         ),
     )
 
-    tts = AzureTTSService(
+    # akis: ses parça parça gelir (ilk ses daha erken, ağ dalgalanırsa kesik kesik duyulabilir)
+    # http: her cümle tek parça hâlinde üretilir (daha akıcı, ilk ses biraz daha geç)
+    tts_modu = ayar("AZURE_TTS_MODU", "http").lower()
+    tts_sinifi = AzureHttpTTSService if tts_modu == "http" else AzureTTSService
+    logger.info("Seslendirme modu: {}", "http (cümle cümle)" if tts_modu == "http" else "akış")
+    tts = tts_sinifi(
         api_key=ayar("AZURE_SPEECH_API_KEY"),
         region=ayar("AZURE_SPEECH_REGION", "germanywestcentral"),
-        settings=AzureTTSService.Settings(
+        settings=tts_sinifi.Settings(
             voice=ayar("AZURE_SPEECH_VOICE", "tr-TR-EmelNeural"),
             language=Language.TR_TR,
         ),
