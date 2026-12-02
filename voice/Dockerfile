@@ -22,6 +22,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY *.py panel.html alembic.ini ./
 COPY migrations ./migrations
+COPY static ./static
 
 RUN useradd --create-home sera && mkdir -p /app/gorusmeler && chown -R sera /app
 USER sera
