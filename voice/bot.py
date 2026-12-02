@@ -161,6 +161,8 @@ async def run_bot(
                 logger.warning("Canlı döküm yazılamadı: {}", e)
 
     telefon = kanal == "telefon"
+    # Tarayıcı paneli (RTVI istemcisi yok) ve telefon: selamlama bağlantı kurulunca yapılır
+    baglaninca_selamla = kanal in ("telefon", "web")
     logger.info(
         "SERA görüşmesi başlıyor (kanal: {}, model: {}, {})",
         kanal,
@@ -289,7 +291,7 @@ async def run_bot(
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
-        if not telefon:
+        if not baglaninca_selamla:
             await selamla()
 
     async def sure_siniri():
@@ -306,7 +308,7 @@ async def run_bot(
         baslangic = time.time()
         sinir_gorevi = asyncio.create_task(sure_siniri())
         logger.info("{} bağlandı", "Telefon hattı" if telefon else "Tarayıcı")
-        if telefon:
+        if baglaninca_selamla:
             await selamla()
 
     @transport.event_handler("on_client_disconnected")

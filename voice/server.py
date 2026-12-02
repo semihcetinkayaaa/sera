@@ -42,6 +42,7 @@ from bot import anahtarlari_kontrol_et, ayar, run_bot
 from db import Arama, OturumYapici, oturum_al, simdi, utc
 from kimlik import Kimlik, kimlik
 from kimlik import yonlendirici as kimlik_yonlendirici
+from tarayici import TarayiciSerializer
 
 # Süren aramaların bellekteki çalışma bilgisi (gizli ses adresi, canlı döküm). Kalıcı her şey veritabanında.
 CANLI: dict[str, dict[str, Any]] = {}
@@ -270,7 +271,7 @@ async def arama_baslat(
 async def arama_listesi(
     durum: str = Query(default="tumu", pattern="^(tumu|aktif|bitti)$"),
     karar: str | None = Query(default=None, max_length=24),
-    kaynak: str | None = Query(default=None, pattern="^(panel|api)$"),
+    kaynak: str | None = Query(default=None, pattern="^(panel|api|web)$"),
     sayfa: int = Query(default=1, ge=1),
     adet: int = Query(default=25, ge=1, le=100),
     k: Kimlik = Depends(kimlik),
@@ -324,13 +325,99 @@ async def ozet(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
     }
 
 
+# ---------------------------------------------------------------- tarayıcıdan (web) görüşme
+
+
+class WebGorusmeIstegi(BaseModel):
+    alarm: Alarm | None = None
+
+
+WEB_BAGLANMA_SN = 60
+
+
+async def web_baglanmazsa_kapat(gid: str) -> None:
+    """Tarayıcı ses bağlantısını hiç açmazsa (mikrofon izni verilmedi, sekme kapandı) kaydı kapat."""
+    await asyncio.sleep(WEB_BAGLANMA_SN)
+    if (c := CANLI.get(gid)) and not c["ws_baglandi"]:
+        await guncelle(gid, arama_sonucu="baglanmadi", hata="Tarayıcı ses bağlantısını açmadı")
+        await sonuclandir(gid)
+
+
+@app.post("/api/v1/web-gorusmeler", status_code=201)
+async def web_gorusme_baslat(
+    istek: WebGorusmeIstegi, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    """Panelden, tarayıcının mikrofonu ve hoparlörüyle SERA görüşmesi (telefonsuz)."""
+    if not k.kullanici:
+        raise HTTPException(status_code=403, detail="Web görüşmesi yalnızca panel kullanıcılarına açık")
+    a = Arama(
+        kaynak="web",
+        baslatan_id=k.kullanici.id,
+        telefon_maskeli="Tarayıcı",
+        alarm=istek.alarm.model_dump() if istek.alarm else None,
+    )
+    s.add(a)
+    await s.commit()
+    gizli = secrets.token_urlsafe(24)
+    CANLI[a.id] = {"gizli": gizli, "ws_baglandi": False, "canli": []}
+    asyncio.create_task(web_baglanmazsa_kapat(a.id))
+    logger.info("🌐 Web görüşmesi açıldı {} ({})", a.id[:8], k.kullanici.eposta)
+    return {**gorunum(await arama_getir(a.id)), "ses_yolu": f"/ws/web/{a.id}/{gizli}"}
+
+
+@app.websocket("/ws/web/{gid}/{gizli}")
+async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
+    calisma = CANLI.get(gid)
+    origin = websocket.headers.get("origin", "")
+    yerel = origin.startswith(("http://localhost", "http://127.0.0.1")) and not genel_adres().startswith(
+        "https"
+    )
+    if (
+        not calisma
+        or calisma["ws_baglandi"]
+        or not hmac.compare_digest(gizli.encode(), calisma["gizli"].encode())
+        or not (origin == genel_adres() or yerel)
+    ):
+        logger.warning("Web ses akışı reddedildi: {}", gid[:8])
+        await websocket.close(code=4003)
+        return
+    calisma["ws_baglandi"] = True  # tek kullanımlık
+    a = await arama_getir(gid)
+    await websocket.accept()
+    transport = FastAPIWebsocketTransport(
+        websocket=websocket,
+        params=FastAPIWebsocketParams(
+            audio_in_enabled=True,
+            audio_out_enabled=True,
+            add_wav_header=False,
+            serializer=TarayiciSerializer(),
+        ),
+    )
+    baslangic = time.time()
+    await guncelle(gid, durum="gorusuluyor", arama_sonucu="web", gorusme_baslangic=simdi())
+
+    def canli_yaz(konusan: str, metin: str) -> None:
+        satirlar = calisma["canli"]
+        if satirlar and satirlar[-1]["konusan"] == konusan and satirlar[-1]["metin"] == metin:
+            return
+        satirlar.append({"konusan": konusan, "metin": metin, "sn": round(time.time() - baslangic, 1)})
+
+    try:
+        calisma["kayit"] = await run_bot(
+            transport, alarm=a.alarm, oturum=gid, kanal="web", webhook=False, olay=canli_yaz
+        )
+    finally:
+        await sonuclandir(gid)
+
+
 # ---------------------------------------------------------------- operasyon paneli
 
 PANEL = Path(__file__).with_name("panel.html")
 PANEL_BASLIKLARI = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-        "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+        "connect-src 'self'; img-src 'self' data:; media-src 'self'; worker-src 'self'; "
+        "frame-ancestors 'none'; "
         "base-uri 'none'; form-action 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -348,6 +435,26 @@ async def kok() -> RedirectResponse:
 async def panel() -> HTMLResponse:
     # Sayfa herkese açık ama veri göstermez; her API isteği oturum ister
     return HTMLResponse(PANEL.read_text(encoding="utf-8"), headers=PANEL_BASLIKLARI)
+
+
+# Panelin yanındaki sabit dosyalar (yalnızca bu liste sunulur)
+PANEL_DOSYALARI = {
+    "panel_ses.js": ("text/javascript; charset=utf-8", "no-cache"),
+    "giris.gif": ("image/gif", "public, max-age=86400"),
+}
+
+
+@app.get("/panel/{dosya}", include_in_schema=False)
+async def panel_dosyasi(dosya: str) -> Response:
+    if dosya not in PANEL_DOSYALARI:
+        raise HTTPException(status_code=404)
+    tur, onbellek = PANEL_DOSYALARI[dosya]
+    yol = Path(__file__).parent / "static" / dosya
+    return Response(
+        yol.read_bytes(),
+        media_type=tur,
+        headers={"Cache-Control": onbellek, "X-Content-Type-Options": "nosniff"},
+    )
 
 
 # ---------------------------------------------------------------- Twilio geri çağrıları

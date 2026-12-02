@@ -139,9 +139,24 @@
   .sifre-satir { display: flex; gap: 8px; }
   .sifre-satir input { flex: 1; }
 
-  /* giriş */
-  .giris { max-width: 380px; margin: 14vh auto 0; padding: 0 16px; }
-  .giris .marka { justify-content: center; margin-bottom: 18px; font-size: 17px; }
+  /* giriş: lacivert zemin; formun altında SERA logo animasyonu (static/giris.gif, aynı lacivert) */
+  .giris { position: fixed; inset: 0; overflow: auto; background: #0a2540; }
+  .giris-kutu { width: 100%; max-width: 380px; margin: 0 auto; padding: max(6vh, 24px) 16px 24px; display: flex; flex-direction: column; align-items: center; }
+  .giris .marka { justify-content: center; margin-bottom: 18px; font-size: 17px; color: #fff; }
+  .giris .kart { width: 100%; box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+  .giris-animasyon { display: block; width: min(560px, calc(100vw - 32px)); height: auto; margin-top: 8px;
+    -webkit-mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 55%, transparent 100%);
+    mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 55%, transparent 100%); }
+
+  /* kanal seçimi ve web görüşmesi */
+  .secim { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 3px; margin-bottom: 14px; }
+  .secim button { background: none; color: var(--muted); padding: 7px 8px; font-size: 13px; border-radius: 7px; }
+  .secim button.secili { background: var(--panel); color: var(--text); box-shadow: var(--shadow); border-color: var(--line); }
+  .web-cubuk { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--accent-soft); flex-wrap: wrap; }
+  .web-cubuk .durum { font-weight: 600; font-size: 13px; }
+  .duzey { flex: 1; min-width: 80px; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .duzey i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .08s linear; }
+  .kirmizi { background: var(--bad); color: #fff; }
 
   dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 0; width: min(380px, calc(100% - 32px)); }
   dialog::backdrop { background: var(--overlay); }
@@ -151,6 +166,7 @@
 
 <!-- giriş -->
 <section id="giris" class="giris gizli">
+  <div class="giris-kutu">
   <div class="marka"><div class="logo">S</div>SERA</div>
   <form class="kart" id="girisForm">
     <h2>Oturum aç</h2>
@@ -163,6 +179,8 @@
       <div id="gHata" class="hata gizli"></div>
     </div>
   </form>
+  <img class="giris-animasyon" src="/panel/giris.gif" alt="SERA — SRE Asistanı" width="960" height="540">
+  </div>
 </section>
 
 <!-- uygulama -->
@@ -195,10 +213,17 @@
     <section id="sekme-canli">
       <div class="canli-duzen">
         <form class="kart" id="aramaForm">
-          <h2>Yeni arama</h2>
+          <h2>Yeni görüşme</h2>
           <div class="icerik">
-            <label for="telefon">Telefon</label>
-            <input id="telefon" inputmode="tel" placeholder="+905321234567" autocomplete="off" required>
+            <div class="secim" role="tablist" aria-label="Kanal">
+              <button type="button" class="secili" data-kanal="telefon" role="tab">Telefonla ara</button>
+              <button type="button" data-kanal="web" role="tab">Tarayıcıda konuş</button>
+            </div>
+            <div id="telefonAlani">
+              <label for="telefon">Telefon</label>
+              <input id="telefon" inputmode="tel" placeholder="+905321234567" autocomplete="off">
+            </div>
+            <p id="webAciklama" class="gizli" style="margin:0;color:var(--muted);font-size:13px">SERA bu tarayıcının mikrofonu ve hoparlörüyle konuşur. Mikrofon izni istenecek; yankı olmaması için kulaklık önerilir.</p>
             <label class="onay"><input id="alarmVar" type="checkbox" checked> Alarm görüşmesi</label>
             <div id="alarmAlanlari">
               <div class="iki">
@@ -238,7 +263,7 @@
               <option value="">Tüm kararlar</option><option value="ustlendi">Üstlendi</option><option value="yedek_istendi">Yedek istendi</option>
               <option value="ustlenmedi">Üstlenmedi</option><option value="konusulmadi">Konuşulmadı</option><option value="ulasilamadi">Ulaşılamadı</option><option value="alarm_yok">Alarm yok</option>
             </select>
-            <select id="fKaynak" aria-label="Kaynak"><option value="">Tüm kaynaklar</option><option value="panel">Panel</option><option value="api">Entegrasyon (n8n)</option></select>
+            <select id="fKaynak" aria-label="Kaynak"><option value="">Tüm kaynaklar</option><option value="panel">Panel</option><option value="api">Entegrasyon (n8n)</option><option value="web">Tarayıcı görüşmesi</option></select>
           </div>
         </div>
         <div class="tablo-kap">
@@ -293,6 +318,12 @@
     <div><h2 id="dBaslik"></h2><div class="alt" id="dAlt"></div></div>
     <div style="display:flex; gap:8px; align-items:center"><span id="dKarar" class="rozet"></span><button class="ikincil" type="button" id="kapat" aria-label="Kapat">Kapat</button></div>
   </div>
+  <div class="web-cubuk gizli" id="webCubuk">
+    <span class="durum" id="webDurum">Bağlanıyor…</span>
+    <div class="duzey" title="Mikrofon düzeyi"><i id="webDuzey"></i></div>
+    <button class="ikincil" type="button" id="webSessiz">Sessize al</button>
+    <button class="kirmizi" type="button" id="webBitir">Görüşmeyi bitir</button>
+  </div>
   <div class="adimlar" id="adimlar"></div>
   <div class="govde" id="cGovde">
     <div class="dokum" id="dokum" aria-live="polite"></div>
@@ -327,7 +358,7 @@
     ustlendi: ["Üstlendi", "r-ok"], yedek_istendi: ["Yedek istendi", "r-warn"], ustlenmedi: ["Üstlenmedi", "r-bad"],
     konusulmadi: ["Konuşulmadı", "r-bad"], ulasilamadi: ["Ulaşılamadı", "r-bad"], alarm_yok: ["Alarm yok", ""],
   };
-  const SONUC = { cevaplandi: "Cevaplandı", cevapsiz: "Cevapsız", mesgul: "Meşgul", basarisiz: "Başarısız", telesekreter: "Telesekreter", iptal: "İptal", kesildi: "Kesildi" };
+  const SONUC = { cevaplandi: "Cevaplandı", cevapsiz: "Cevapsız", mesgul: "Meşgul", basarisiz: "Başarısız", telesekreter: "Telesekreter", iptal: "İptal", kesildi: "Kesildi", web: "Tarayıcı görüşmesi", baglanmadi: "Bağlanmadı" };
   const durumAdi = (d) => (DURUMLAR.find(([k]) => k === d) || [d, d])[1];
 
   function el(etiket, oz = {}, ...cocuklar) {
@@ -366,7 +397,7 @@
 
   // ------------------------------------------------ oturum
   function oturumKapandi() {
-    ben = null; Object.values(zamanlayicilar).forEach(clearInterval);
+    ben = null; Object.values(zamanlayicilar).forEach(clearInterval); webKapat("Oturum kapandı");
     cekmeceKapat(); goster($("uygulama"), false); goster($("giris"), true); $("gEposta").focus();
   }
   async function basla() {
@@ -409,7 +440,7 @@
   }
 
   // ------------------------------------------------ canlı
-  function satirKaynak(a) { return a.baslatan || (a.kaynak === "api" ? "Entegrasyon (API)" : "–"); }
+  function satirKaynak(a) { return (a.baslatan || (a.kaynak === "api" ? "Entegrasyon (API)" : "–")) + (a.kaynak === "web" ? " · 🌐 web" : ""); }
   async function canliYenile() {
     let aktif, biten;
     try {
@@ -447,24 +478,113 @@
   }
 
   $("alarmVar").addEventListener("change", (e) => goster($("alarmAlanlari"), e.target.checked));
+  let kanal = "telefon";
+  const butonMetni = () => kanal === "web" ? "Görüşmeyi başlat" : "Aramayı başlat";
+  document.querySelector(".secim").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-kanal]"); if (!b) return;
+    kanal = b.dataset.kanal;
+    for (const x of document.querySelectorAll(".secim button")) x.classList.toggle("secili", x === b);
+    goster($("telefonAlani"), kanal === "telefon"); goster($("webAciklama"), kanal === "web");
+    $("ara").textContent = butonMetni(); hataYaz($("araHata"), "");
+  });
+
   $("aramaForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const hata = $("araHata"); hataYaz(hata, "");
-    const telefon = $("telefon").value.replace(/[\s()-]/g, "");
-    if (!/^\+[1-9]\d{7,14}$/.test(telefon)) return hataYaz(hata, "Telefonu ülke koduyla, + ile başlayarak yazın (ör. +905321234567).");
-    const govde = { telefon };
+    const govde = {};
+    if (kanal === "telefon") {
+      govde.telefon = $("telefon").value.replace(/[\s()-]/g, "");
+      if (!/^\+[1-9]\d{7,14}$/.test(govde.telefon)) return hataYaz(hata, "Telefonu ülke koduyla, + ile başlayarak yazın (ör. +905321234567).");
+    }
     if ($("alarmVar").checked) {
       const ad = $("alarmAd").value.trim();
       if (!ad) return hataYaz(hata, "Alarm adı boş olamaz.");
       govde.alarm = { ad, onem: $("onem").value, detay: $("detay").value.trim() };
     }
-    const btn = $("ara"); btn.disabled = true; btn.textContent = "Arama başlatılıyor…";
+    const btn = $("ara"); btn.disabled = true; btn.textContent = "Başlatılıyor…";
     try {
-      const a = await api("/api/v1/aramalar", { method: "POST", body: JSON.stringify(govde) });
-      canliYenile(); ozetYenile(); cekmeceAc(a.gorusme_id);
+      if (kanal === "web") await webGorusmeBaslat(govde);
+      else {
+        const a = await api("/api/v1/aramalar", { method: "POST", body: JSON.stringify(govde) });
+        canliYenile(); ozetYenile(); cekmeceAc(a.gorusme_id);
+      }
     } catch (err) { hataYaz(hata, err.message); }
-    finally { btn.disabled = false; btn.textContent = "Aramayı başlat"; }
+    finally { btn.disabled = false; btn.textContent = butonMetni(); }
   });
+
+  // ------------------------------------------------ tarayıcıdan görüşme (WebSocket ses)
+  let web = null; // { id, ws, ctx, akis, isleyici, sonraki, kaynaklar, sessiz }
+  async function webGorusmeBaslat(govde) {
+    if (web) throw new Error("Zaten süren bir tarayıcı görüşmeniz var.");
+    if (!navigator.mediaDevices || !window.AudioWorkletNode) throw new Error("Bu tarayıcı mikrofonla görüşmeyi desteklemiyor.");
+    let akis;
+    try {
+      akis = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch { throw new Error("Mikrofon izni verilmedi. Adres çubuğundaki kilit simgesinden mikrofona izin verin."); }
+    const ctx = new AudioContext();
+    try {
+      await ctx.audioWorklet.addModule("/panel/panel_ses.js");
+      const a = await api("/api/v1/web-gorusmeler", { method: "POST", body: JSON.stringify(govde) });
+      const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + a.ses_yolu);
+      ws.binaryType = "arraybuffer";
+      const kaynak = ctx.createMediaStreamSource(akis);
+      const isleyici = new AudioWorkletNode(ctx, "mikrofon-isleyici");
+      kaynak.connect(isleyici);
+      web = { id: a.gorusme_id, ws, ctx, akis, isleyici, sonraki: 0, kaynaklar: new Set(), sessiz: false };
+      isleyici.port.onmessage = (m) => {
+        if (!web || web.ws.readyState !== WebSocket.OPEN) return;
+        $("webDuzey").style.width = Math.min(100, Math.round((web.sessiz ? 0 : m.data.duzey) * 400)) + "%";
+        if (!web.sessiz) web.ws.send(m.data.ses);
+      };
+      ws.onopen = () => { $("webDurum").textContent = "🎙️ Bağlandı, konuşabilirsiniz"; };
+      ws.onmessage = (m) => typeof m.data === "string" ? webKomut(m.data) : webSesCal(m.data);
+      ws.onclose = () => webKapat("Görüşme bitti");
+      ws.onerror = () => webKapat("Bağlantı kesildi");
+      canliYenile(); ozetYenile(); cekmeceAc(a.gorusme_id);
+    } catch (err) {
+      akis.getTracks().forEach((t) => t.stop()); ctx.close(); web = null;
+      throw err;
+    }
+  }
+  function webSesCal(tampon) {
+    if (!web) return;
+    const pcm = new Int16Array(tampon);
+    if (!pcm.length) return;
+    const buf = web.ctx.createBuffer(1, pcm.length, 24000);
+    const kanalVeri = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) kanalVeri[i] = pcm[i] / 0x8000;
+    const src = web.ctx.createBufferSource();
+    src.buffer = buf; src.connect(web.ctx.destination);
+    const simdi = web.ctx.currentTime;
+    if (web.sonraki < simdi + 0.02) web.sonraki = simdi + 0.06; // küçük tampon: ağ dalgalanmasında kesinti olmasın
+    src.start(web.sonraki); web.sonraki += buf.duration;
+    web.kaynaklar.add(src); src.onended = () => web && web.kaynaklar.delete(src);
+  }
+  function webKomut(metin) {
+    let m; try { m = JSON.parse(metin); } catch { return; }
+    if (m.tur === "kes" && web) { // kullanıcı sözünü kesti: çalmakta olan SERA sesini hemen durdur
+      for (const s of web.kaynaklar) { try { s.stop(); } catch {} }
+      web.kaynaklar.clear(); web.sonraki = 0;
+    }
+  }
+  function webKapat(mesaj) {
+    if (!web) return;
+    const w = web; web = null;
+    try { w.isleyici.port.onmessage = null; w.isleyici.disconnect(); } catch {}
+    w.akis.getTracks().forEach((t) => t.stop());
+    setTimeout(() => w.ctx.close(), 1500); // son cümle çalınabilsin
+    if (w.ws.readyState <= WebSocket.OPEN) w.ws.close();
+    $("webDurum").textContent = mesaj + " · değerlendiriliyor…"; $("webDuzey").style.width = "0";
+    $("webBitir").disabled = true; $("webSessiz").disabled = true;
+  }
+  $("webBitir").addEventListener("click", () => webKapat("Görüşmeyi bitirdiniz"));
+  $("webSessiz").addEventListener("click", () => {
+    if (!web) return;
+    web.sessiz = !web.sessiz;
+    $("webSessiz").textContent = web.sessiz ? "Sesi aç" : "Sessize al";
+    $("webDurum").textContent = web.sessiz ? "🔇 Mikrofon kapalı" : "🎙️ Bağlandı, konuşabilirsiniz";
+  });
+  window.addEventListener("beforeunload", () => webKapat("Sayfa kapandı"));
 
   // ------------------------------------------------ geçmiş
   async function gecmisYenile() {
@@ -488,6 +608,9 @@
   function cekmeceAc(id) {
     seciliId = id; sonDokumSayisi = -1;
     $("dokum").replaceChildren(); goster($("sonuc"), false);
+    const buGorusme = web && web.id === id;
+    goster($("webCubuk"), !!buGorusme);
+    if (buGorusme) { $("webDurum").textContent = "Bağlanıyor…"; $("webBitir").disabled = false; $("webSessiz").disabled = false; $("webSessiz").textContent = "Sessize al"; }
     goster($("perde"), true); goster($("cekmece"), true);
     clearInterval(zamanlayicilar.detay);
     detayYenile(); zamanlayicilar.detay = setInterval(detayYenile, 1000);
@@ -524,7 +647,7 @@
       if (!satirlar.length) $("dokum").append(el("div", { class: "bos", text: a.durum === "bitti" ? "Görüşme olmadı." : "Telefon açılınca konuşma burada canlı akacak…" }));
       if (altta) kutu.scrollTop = kutu.scrollHeight;
     }
-    if (a.durum === "bitti") { clearInterval(zamanlayicilar.detay); sonucuGoster(a); }
+    if (a.durum === "bitti") { clearInterval(zamanlayicilar.detay); sonucuGoster(a); if (!web || web.id !== id) goster($("webCubuk"), false); }
   }
 
   function sonucuGoster(a) {
