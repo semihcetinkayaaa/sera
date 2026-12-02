@@ -17,6 +17,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from loguru import logger
+from mcp.client.session_group import StreamableHttpParameters
+from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import TTSSpeakFrame
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
@@ -35,6 +37,7 @@ from pipecat.runner.utils import create_transport
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.azure.tts import AzureHttpTTSService, AzureTTSService
 from pipecat.services.deepgram.stt import DeepgramSTTService
+from pipecat.services.mcp_service import MCPClient
 from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
@@ -72,6 +75,27 @@ def anahtarlari_kontrol_et() -> None:
         sys.exit(1)
 
 
+async def araclari_baglan() -> ToolsSchema | None:
+    """ops-mcp (MCP sunucusu) araçlarını alır. Ayar yoksa ya da bağlanamazsa SERA araçsız devam eder."""
+    url, token = ayar("MCP_URL"), ayar("MCP_TOKEN")
+    if not (url and token):
+        logger.warning("MCP_URL / MCP_TOKEN boş: SERA araçsız (canlı veri olmadan) konuşacak")
+        return None
+    try:
+        mcp = MCPClient(
+            server_params=StreamableHttpParameters(
+                url=url, headers={"Authorization": f"Bearer {token}"}, timeout=15
+            )
+        )
+        araclar = await mcp.tools()
+        adlar = [f.name for f in araclar.standard_tools]
+        logger.info("MCP bağlandı: {} araç ({})", len(adlar), ", ".join(adlar))
+        return araclar
+    except Exception as e:  # bağlantı hatası görüşmeyi düşürmesin
+        logger.error("MCP'ye bağlanılamadı, SERA araçsız devam ediyor: {}", e)
+        return None
+
+
 async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> None:
     logger.info("SERA görüşmesi başlıyor (model: {})", ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"))
 
@@ -105,7 +129,14 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         ),
     )
 
-    context = LLMContext()
+    araclar = await araclari_baglan()
+    context = LLMContext(tools=araclar) if araclar else LLMContext()
+
+    @llm.event_handler("on_function_calls_started")
+    async def on_function_calls_started(service, function_calls):
+        for cagri in function_calls:
+            logger.info("🔧 Araç: {} {}", cagri.function_name, cagri.arguments or "")
+
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()),
