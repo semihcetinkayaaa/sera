@@ -1,0 +1,106 @@
+"""Veritabanı: kullanıcılar, oturumlar ve aramalar.
+
+Üretimde PostgreSQL (DATABASE_URL), yerelde ayar yoksa voice/sera_yerel.db (SQLite) kullanılır.
+Şema değişiklikleri Alembic ile yapılır:  uv run alembic upgrade head
+"""
+
+import os
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def simdi() -> datetime:
+    return datetime.now(UTC)
+
+
+def utc(dt: datetime | None) -> datetime | None:
+    """SQLite saat dilimini saklamaz: saat dilimsiz değerleri UTC kabul et."""
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def veritabani_adresi() -> str:
+    """DATABASE_URL'i SQLAlchemy'nin async sürücüsüne uyarlar (Coolify postgres:// verir)."""
+    adres = (os.getenv("DATABASE_URL") or "").strip()
+    if not adres:
+        return f"sqlite+aiosqlite:///{Path(__file__).with_name('sera_yerel.db').as_posix()}"
+    for onek in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
+        if adres.startswith(onek):
+            return "postgresql+psycopg://" + adres[len(onek) :]
+    return adres
+
+
+class Taban(DeclarativeBase):
+    type_annotation_map = {datetime: DateTime(timezone=True), dict[str, Any]: JSON, list[Any]: JSON}
+
+
+class Kullanici(Taban):
+    __tablename__ = "kullanicilar"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    eposta: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    ad: Mapped[str] = mapped_column(String(120))
+    sifre_hash: Mapped[str] = mapped_column(String(255))
+    rol: Mapped[str] = mapped_column(String(20), default="kullanici")  # yonetici | kullanici
+    aktif: Mapped[bool] = mapped_column(Boolean, default=True)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    son_giris: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class Oturum(Taban):
+    __tablename__ = "oturumlar"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kullanici_id: Mapped[int] = mapped_column(ForeignKey("kullanicilar.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)  # yalnızca SHA-256 özeti saklanır
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    son_kullanma: Mapped[datetime] = mapped_column()
+
+    kullanici: Mapped[Kullanici] = relationship(lazy="joined")
+
+
+class Arama(Taban):
+    __tablename__ = "aramalar"
+    __table_args__ = (Index("ix_aramalar_olusturma", "olusturma"), Index("ix_aramalar_durum", "durum"))
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    kaynak: Mapped[str] = mapped_column(String(20))  # panel | api
+    baslatan_id: Mapped[int | None] = mapped_column(ForeignKey("kullanicilar.id", ondelete="SET NULL"))
+    telefon_maskeli: Mapped[str] = mapped_column(String(32))  # tam numara saklanmaz
+    alarm: Mapped[dict[str, Any] | None] = mapped_column(default=None)
+    durum: Mapped[str] = mapped_column(String(24), default="araniyor")
+    arama_sonucu: Mapped[str | None] = mapped_column(String(24), default=None)
+    karar: Mapped[str | None] = mapped_column(String(24), default=None)
+    twilio_sid: Mapped[str | None] = mapped_column(String(64), default=None)
+    twilio_sure_sn: Mapped[int | None] = mapped_column(Integer, default=None)
+    cevaplayan: Mapped[str | None] = mapped_column(String(32), default=None)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    gorusme_baslangic: Mapped[datetime | None] = mapped_column(default=None)
+    bitis: Mapped[datetime | None] = mapped_column(default=None)
+    sure_sn: Mapped[int | None] = mapped_column(Integer, default=None)
+    analiz: Mapped[dict[str, Any] | None] = mapped_column(default=None)
+    kullanilan_araclar: Mapped[list[Any] | None] = mapped_column(default=None)
+    kullanim: Mapped[dict[str, Any] | None] = mapped_column(default=None)
+    maliyet: Mapped[dict[str, Any] | None] = mapped_column(default=None)
+    dokum: Mapped[list[Any] | None] = mapped_column(default=None)
+    hata: Mapped[str | None] = mapped_column(Text, default=None)
+
+    baslatan: Mapped[Kullanici | None] = relationship(lazy="joined")
+
+
+motor = create_async_engine(veritabani_adresi(), pool_pre_ping=True)
+OturumYapici = async_sessionmaker(motor, expire_on_commit=False)
+
+
+async def oturum_al() -> AsyncIterator[AsyncSession]:
+    """FastAPI bağımlılığı: istek başına bir veritabanı oturumu."""
+    async with OturumYapici() as s:
+        yield s

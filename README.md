@@ -56,7 +56,7 @@ SERA, bir API isteğiyle telefonla arama yapar; Twilio sesi WebSocket ile SERA'y
 | `GET /api/v1/aramalar/{id}` | `durum` (araniyor · caliyor · gorusuluyor · degerlendiriliyor · bitti), `arama_sonucu`, `karar`, `ozet`, `maliyet` |
 | `GET /api/v1/aramalar` | Son aramalar (en yeni önce) |
 | `GET /api/v1/aramalar/{id}?dokum=true` | Konuşma dökümüyle birlikte (görüşme sürerken canlı) |
-| `GET /panel` | Operasyon paneli: arama başlat, dökümü canlı izle, sonucu ve maliyeti gör |
+| `GET /panel` | Operasyon paneli (kullanıcı girişli): canlı aramalar, geçmiş, yeni arama, kullanıcı yönetimi |
 | `GET /health` | Sağlık kontrolü |
 | `/twilio/durum/{id}`, `/twilio/amd/{id}` | Twilio geri çağrıları (X-Twilio-Signature doğrulanır) |
 | `WS /ws/{id}/{gizli}` | Twilio ses akışı (tek kullanımlık gizli adres) |
@@ -66,3 +66,17 @@ SERA, bir API isteğiyle telefonla arama yapar; Twilio sesi WebSocket ile SERA'y
 
 SERA veda edince hattı kendisi kapatır; kullanıcı sessiz kalırsa bir kez sorar, sonra kapatır;
 `MAKS_GORUSME_SN` sonunda her durumda kapatır. Coolify'da `voice/Dockerfile` ile çalışır (port 8000).
+
+## Panel ve kullanıcılar
+
+`/panel` e-posta + şifreyle açılır; hesap açma yoktur. Tüm aramalar (panelden ya da n8n'den) PostgreSQL'e yazılır:
+canlı sekmesinde o anda süren aramalar ve dökümleri, geçmiş sekmesinde filtrelenebilir tüm kayıtlar görünür.
+
+İlk yönetici (sunucuda, Coolify → Terminal):
+
+```bash
+python yonetim.py yonetici-olustur --eposta ad@ornek.com --ad "Ad Soyad"
+```
+
+Diğer kullanıcıları yönetici panelin **Kullanıcılar** sekmesinden ekler. Entegrasyonlar (n8n) panel hesabı yerine
+`Authorization: Bearer <SERA_API_TOKEN>` ile çağırır. Şema: `uv run alembic upgrade head` (Docker açılışta kendisi çalıştırır).

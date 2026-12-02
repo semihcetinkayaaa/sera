@@ -19,3 +19,6 @@ recordings/
 
 # Görüşme kayıtları (kişisel veri içerir)
 voice/gorusmeler/
+
+# Yerel veritabanı
+sera_yerel.db
