@@ -204,6 +204,9 @@ class Alarm(BaseModel):
 class AramaIstegi(BaseModel):
     telefon: str = Field(description="E.164 biçiminde, ör. +905321234567")
     alarm: Alarm | None = None
+    kisi_adi: str | None = Field(
+        default=None, max_length=60, description="Selamlamada kullanılır: 'Merhaba Ayşe'"
+    )
 
 
 @app.get("/health")
@@ -225,7 +228,11 @@ async def arama_baslat(
         kaynak=k.kaynak,
         baslatan_id=k.kullanici.id if k.kullanici else None,
         telefon_maskeli=maskele(telefon),
-        alarm=istek.alarm.model_dump() if istek.alarm else None,
+        alarm=(
+            {**istek.alarm.model_dump(), **({"kisi_adi": istek.kisi_adi.strip()} if istek.kisi_adi else {})}
+            if istek.alarm
+            else None
+        ),
     )
     s.add(a)
     await s.commit()

@@ -39,10 +39,12 @@ TEST_ALARMI = {
 
 
 def alarm_selamlamasi(alarm: dict) -> str:
-    return (
-        f"Merhaba, ben SERA. {alarm.get('onem', 'kritik').capitalize()} bir alarm var: "
-        f"{alarm['ad']}. {alarm.get('detay', '')} Alarmı üstlenebilir misiniz?"
-    )
+    kisi = (alarm.get("kisi_adi") or "").strip()
+    hitap = f"Merhaba {kisi}" if kisi else "Merhaba"
+    onem = alarm.get("onem", "kritik").capitalize()
+    detay = alarm.get("detay", "").strip()
+    parcalar = [f"{hitap}, ben SERA.", f"{onem} bir alarm var: {alarm['ad']}.", detay]
+    return " ".join(p for p in parcalar if p) + " Alarmı üstlenebilir misiniz?"
 
 
 def alarm_talimati(alarm: dict) -> str:
