@@ -19,11 +19,12 @@ import secrets
 import time
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from loguru import logger
 from pipecat.runner.utils import parse_telephony_websocket
 from pipecat.serializers.twilio import TwilioFrameSerializer
@@ -96,10 +97,19 @@ def temizle() -> None:
         ARAMALAR.pop(gid, None)
 
 
-def gorunum(a: dict[str, Any]) -> dict[str, Any]:
-    """İstemciye dönen özet (telefon maskeli; döküm dahil değil — o, sunucudaki JSON kaydında)."""
+def gorunum(a: dict[str, Any], dokum: bool = False) -> dict[str, Any]:
+    """İstemciye dönen özet (telefon maskeli). dokum=True ise konuşma dökümü de eklenir:
+    görüşme sürerken canlı satırlar, bitince analizdeki tam döküm."""
     kayit = a.get("kayit") or {}
     analiz = kayit.get("analiz") or {}
+    ek: dict[str, Any] = {}
+    if dokum:
+        ek["dokum"] = kayit.get("dokum") or a.get("canli") or []
+        ek["gorusme_baslangic"] = (
+            datetime.fromtimestamp(a["ws_zaman"]).astimezone().isoformat(timespec="seconds")
+            if a.get("ws_zaman")
+            else None
+        )
     return {
         "gorusme_id": a["id"],
         "durum": a["durum"],
@@ -114,6 +124,7 @@ def gorunum(a: dict[str, Any]) -> dict[str, Any]:
         "maliyet": a.get("maliyet"),
         "olusturma": datetime.fromtimestamp(a["olusturma"]).astimezone().isoformat(timespec="seconds"),
         "bitis": a.get("bitis"),
+        **ek,
     }
 
 
@@ -220,11 +231,45 @@ async def arama_baslat(istek: AramaIstegi) -> dict[str, Any]:
     return gorunum(a)
 
 
+@app.get("/api/v1/aramalar", dependencies=[Depends(api_anahtari)])
+async def arama_listesi(adet: int = 30) -> list[dict[str, Any]]:
+    """Son aramalar (yeniden eskiye). Sunucu yeniden başlarsa liste sıfırlanır."""
+    temizle()
+    sirali = sorted(ARAMALAR.values(), key=lambda a: a["olusturma"], reverse=True)
+    return [gorunum(a) for a in sirali[: max(1, min(adet, 100))]]
+
+
 @app.get("/api/v1/aramalar/{gid}", dependencies=[Depends(api_anahtari)])
-async def arama_durumu(gid: str) -> dict[str, Any]:
+async def arama_durumu(gid: str, dokum: bool = False) -> dict[str, Any]:
     if not (a := ARAMALAR.get(gid)):
         raise HTTPException(status_code=404, detail="Arama bulunamadı")
-    return gorunum(a)
+    return gorunum(a, dokum=dokum)
+
+
+# ---------------------------------------------------------------- operasyon paneli
+
+PANEL = Path(__file__).with_name("panel.html")
+PANEL_BASLIKLARI = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+        "base-uri 'none'; form-action 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+
+@app.get("/", include_in_schema=False)
+async def kok() -> RedirectResponse:
+    return RedirectResponse("/panel")
+
+
+@app.get("/panel", include_in_schema=False)
+async def panel() -> HTMLResponse:
+    # Sayfa herkese açık ama veri göstermez; her API isteği SERA_API_TOKEN ister
+    return HTMLResponse(PANEL.read_text(encoding="utf-8"), headers=PANEL_BASLIKLARI)
 
 
 # ---------------------------------------------------------------- Twilio geri çağrıları
@@ -246,6 +291,8 @@ async def twilio_durum(gid: str, form: dict[str, str] = Depends(twilio_imzasi)) 
             a["arama_sonucu"] = TWILIO_SONUC[durum]
         if not a["ws_baglandi"]:
             await sonuclandir(a)  # hiç konuşulmadı: analiz beklenmez
+        elif a["durum"] == "gorusuluyor":
+            a["durum"] = "degerlendiriliyor"  # hat kapandı, analiz sürüyor
         # görüşme olduysa sonuç, analiz bitince WebSocket tarafında verilir
     return Response(status_code=204)
 
@@ -297,8 +344,19 @@ async def ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
     )
     a["durum"] = "gorusuluyor"
     a["arama_sonucu"] = a.get("arama_sonucu") or "cevaplandi"
+    a["ws_zaman"] = time.time()
+    a["canli"] = []
+
+    def canli_yaz(konusan: str, metin: str) -> None:
+        satirlar = a["canli"]
+        if satirlar and satirlar[-1]["konusan"] == konusan and satirlar[-1]["metin"] == metin:
+            return
+        satirlar.append({"konusan": konusan, "metin": metin, "sn": round(time.time() - a["ws_zaman"], 1)})
+
     try:
-        a["kayit"] = await run_bot(transport, alarm=a["alarm"], oturum=gid, kanal="telefon", webhook=False)
+        a["kayit"] = await run_bot(
+            transport, alarm=a["alarm"], oturum=gid, kanal="telefon", webhook=False, olay=canli_yaz
+        )
     finally:
         a["durum"] = "degerlendiriliyor" if a["durum"] == "gorusuluyor" else a["durum"]
         await sonuclandir(a)

@@ -54,6 +54,9 @@ SERA, bir API isteğiyle telefonla arama yapar; Twilio sesi WebSocket ile SERA'y
 |---|---|
 | `POST /api/v1/aramalar` | `{"telefon": "+90…", "alarm": {"ad", "onem", "detay"}}` → aramayı başlatır (Bearer `SERA_API_TOKEN`) |
 | `GET /api/v1/aramalar/{id}` | `durum` (araniyor · caliyor · gorusuluyor · degerlendiriliyor · bitti), `arama_sonucu`, `karar`, `ozet`, `maliyet` |
+| `GET /api/v1/aramalar` | Son aramalar (en yeni önce) |
+| `GET /api/v1/aramalar/{id}?dokum=true` | Konuşma dökümüyle birlikte (görüşme sürerken canlı) |
+| `GET /panel` | Operasyon paneli: arama başlat, dökümü canlı izle, sonucu ve maliyeti gör |
 | `GET /health` | Sağlık kontrolü |
 | `/twilio/durum/{id}`, `/twilio/amd/{id}` | Twilio geri çağrıları (X-Twilio-Signature doğrulanır) |
 | `WS /ws/{id}/{gizli}` | Twilio ses akışı (tek kullanımlık gizli adres) |

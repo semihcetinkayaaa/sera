@@ -15,6 +15,7 @@ import os
 import sys
 import time
 import wave
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -143,12 +144,22 @@ async def run_bot(
     kanal: str = "webrtc",
     handle_sigint: bool = False,
     webhook: bool = True,
+    olay: Callable[[str, str], None] | None = None,
 ) -> dict | None:
     """Bir görüşmeyi baştan sona yürütür; bitince analiz kaydını döndürür.
 
     kanal: "webrtc" (tarayıcı; selamlama istemci hazır olunca) ya da "telefon" (Twilio; 8 kHz ses,
     selamlama hat bağlanınca).
+    olay: görüşme sürerken her konuşma satırı için çağrılır (konusan, metin) — canlı döküm için.
     """
+
+    def yaz(konusan: str, metin: str) -> None:
+        if olay and (metin or "").strip():
+            try:
+                olay(konusan, metin.strip())
+            except Exception as e:  # canlı döküm görüşmeyi asla bozmasın
+                logger.warning("Canlı döküm yazılamadı: {}", e)
+
     telefon = kanal == "telefon"
     logger.info(
         "SERA görüşmesi başlıyor (kanal: {}, model: {}, {})",
@@ -198,6 +209,7 @@ async def run_bot(
     async def on_function_calls_started(service, function_calls):
         for cagri in function_calls:
             logger.info("🔧 Araç: {} {}", cagri.function_name, cagri.arguments or "")
+            yaz("Araç", cagri.function_name)
 
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
@@ -272,6 +284,7 @@ async def run_bot(
         # "tamam bakıyorum" demek gibi) döküm ve model alarmın okunduğunu bilir
         metin = alarm_selamlamasi(alarm) if alarm else SELAMLAMA
         context.add_message({"role": "assistant", "content": metin})
+        yaz("SERA", metin)
         await worker.queue_frames([TTSSpeakFrame(metin, append_to_context=False)])
 
     @worker.rtvi.event_handler("on_client_ready")
@@ -324,10 +337,12 @@ async def run_bot(
     @user_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message: UserTurnStoppedMessage):
         logger.info("🗣  Kullanıcı: {}", message.content)
+        yaz("Kullanıcı", message.content)
 
     @assistant_aggregator.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message: AssistantTurnStoppedMessage):
         logger.info("🤖 SERA: {}", message.content)
+        yaz("SERA", message.content)
 
     try:
         await runner.run()

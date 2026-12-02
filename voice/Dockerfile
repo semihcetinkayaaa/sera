@@ -18,7 +18,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-COPY *.py ./
+COPY *.py panel.html ./
 
 RUN useradd --create-home sera && mkdir -p /app/gorusmeler && chown -R sera /app
 USER sera
