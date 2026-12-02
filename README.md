@@ -45,3 +45,21 @@ Görüşme bitince döküm Claude ile değerlendirilir ve `voice/gorusmeler/` al
 
 Emin olunamayan durumda karar `ustlenmedi` olur (alarm sahipsiz kalmasın diye yedek aranır).
 Telefonsuz denemek için `.env` içinde `SERA_TEST_ALARM=1`: SERA görüşmeyi bir alarm okuyarak açar.
+
+## Telefon (Twilio) — `voice/server.py`
+
+SERA, bir API isteğiyle telefonla arama yapar; Twilio sesi WebSocket ile SERA'ya akıtır.
+
+| Uç | Ne yapar |
+|---|---|
+| `POST /api/v1/aramalar` | `{"telefon": "+90…", "alarm": {"ad", "onem", "detay"}}` → aramayı başlatır (Bearer `SERA_API_TOKEN`) |
+| `GET /api/v1/aramalar/{id}` | `durum` (araniyor · caliyor · gorusuluyor · degerlendiriliyor · bitti), `arama_sonucu`, `karar`, `ozet`, `maliyet` |
+| `GET /health` | Sağlık kontrolü |
+| `/twilio/durum/{id}`, `/twilio/amd/{id}` | Twilio geri çağrıları (X-Twilio-Signature doğrulanır) |
+| `WS /ws/{id}/{gizli}` | Twilio ses akışı (tek kullanımlık gizli adres) |
+
+`karar`: `ustlendi` · `yedek_istendi` · `ustlenmedi` · `konusulmadi` · `ulasilamadi` (cevapsız, meşgul, telesekreter).
+`ustlendi` dışındaki her sonuçta sıradaki kişi aranmalıdır.
+
+SERA veda edince hattı kendisi kapatır; kullanıcı sessiz kalırsa bir kez sorar, sonra kapatır;
+`MAKS_GORUSME_SN` sonunda her durumda kapatır. Coolify'da `voice/Dockerfile` ile çalışır (port 8000).

@@ -137,7 +137,7 @@ async def _claude_analizi(
     return yanit.parsed_output, kullanim
 
 
-async def _webhooka_gonder(kayit: dict) -> None:
+async def webhooka_gonder(kayit: dict) -> None:
     url = os.getenv("ANALIZ_WEBHOOK_URL", "").strip()
     if not url:
         return
@@ -161,6 +161,7 @@ async def gorusmeyi_degerlendir(
     alarm: dict | None,
     oturum: str | None,
     sayac: KullanimSayaci | None = None,
+    webhook: bool = True,
 ) -> dict:
     """Görüşmeyi analiz eder, voice/gorusmeler/ altına kaydeder, varsa webhook'a gönderir."""
     dokum = gorusme_dokumu(mesajlar)
@@ -219,5 +220,6 @@ async def gorusmeyi_degerlendir(
     for kalem, tutar in maliyet["kalemler"].items():
         logger.info("   {}: {}", kalem, f"${tutar:.5f}" if isinstance(tutar, float) else tutar)
     logger.info("   Kayıt: {}", dosya)
-    await _webhooka_gonder(kayit)
+    if webhook:
+        await webhooka_gonder(kayit)
     return kayit

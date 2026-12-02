@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.15"
 dependencies = [
     "pipecat-ai[anthropic,azure,deepgram,mcp,runner,silero,webrtc]>=1.17.0,<2",
     "python-dotenv>=1.2.4",
+    "twilio>=9.13.1",
 ]
 
 [dependency-groups]

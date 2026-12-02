@@ -1,12 +1,13 @@
-"""SERA ses motoru — tarayıcıdan (WebRTC) Türkçe sesli konuşma.
+"""SERA ses motoru — Türkçe sesli görüşme (tarayıcı ya da telefon).
 
-Zincir:  mikrofon → Deepgram (konuşma → yazı) → Claude (cevap) → Azure (yazı → ses) → hoparlör
+Zincir:  ses → Deepgram (konuşma → yazı) → Claude (cevap) → Azure (yazı → ses) → ses
 
-Çalıştırma (voice/ klasöründe):
+Tarayıcıdan denemek için (voice/ klasöründe):
 
     uv run bot.py -t webrtc
 
 Sonra tarayıcıda http://localhost:7860 adresini açıp "Connect" butonuna basın.
+Telefon (Twilio) görüşmeleri server.py üzerinden yürür; ikisi de buradaki run_bot'u kullanır.
 """
 
 import asyncio
@@ -20,9 +21,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 from loguru import logger
 from mcp.client.session_group import StreamableHttpParameters
+from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.frames.frames import TTSSpeakFrame
+from pipecat.frames.frames import EndFrame, EndTaskFrame, FunctionCallResultProperties, TTSSpeakFrame
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -34,11 +36,13 @@ from pipecat.processors.aggregators.llm_response_universal import (
     UserTurnStoppedMessage,
 )
 from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
+from pipecat.processors.frame_processor import FrameDirection
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.azure.tts import AzureHttpTTSService, AzureTTSService
 from pipecat.services.deepgram.stt import DeepgramSTTService
+from pipecat.services.llm_service import FunctionCallParams
 from pipecat.services.mcp_service import MCPClient
 from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
@@ -100,6 +104,28 @@ async def araclari_baglan() -> ToolsSchema | None:
         return None
 
 
+async def gorusmeyi_bitir(params: FunctionCallParams) -> None:
+    """SERA veda ettikten sonra görüşmeyi kapatır (telefonda hat da kapanır). Kuyruktaki ses önce çalınır."""
+    logger.info("📴 SERA görüşmeyi kapatıyor")
+    await params.result_callback(
+        {"durum": "görüşme kapatılıyor"}, properties=FunctionCallResultProperties(run_llm=False)
+    )
+    await params.llm.push_frame(EndTaskFrame(), FrameDirection.UPSTREAM)
+
+
+BITIR_ARACI = FunctionSchema(
+    name="gorusmeyi_bitir",
+    description=(
+        "Görüşmeyi sonlandırır ve hattı kapatır. Yalnızca veda cümleni söyledikten sonra çağır: "
+        "kullanıcı alarmı üstlendiğinde ya da yedeğin aranmasını istediğinde, kullanıcı vedalaştığında "
+        "veya konuşacak bir şey kalmadığında."
+    ),
+    properties={},
+    required=[],
+    handler=gorusmeyi_bitir,
+)
+
+
 def gorusme_alarmi(runner_args: RunnerArguments) -> dict | None:
     """Görüşmenin alarmı: istek gövdesindeki "alarm" alanı ya da SERA_TEST_ALARM=1 ile test alarmı."""
     govde = runner_args.body if isinstance(runner_args.body, dict) else {}
@@ -109,10 +135,24 @@ def gorusme_alarmi(runner_args: RunnerArguments) -> dict | None:
     return dict(TEST_ALARMI) if ayar("SERA_TEST_ALARM") == "1" else None
 
 
-async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> None:
-    alarm = gorusme_alarmi(runner_args)
+async def run_bot(
+    transport: BaseTransport,
+    *,
+    alarm: dict | None,
+    oturum: str | None,
+    kanal: str = "webrtc",
+    handle_sigint: bool = False,
+    webhook: bool = True,
+) -> dict | None:
+    """Bir görüşmeyi baştan sona yürütür; bitince analiz kaydını döndürür.
+
+    kanal: "webrtc" (tarayıcı; selamlama istemci hazır olunca) ya da "telefon" (Twilio; 8 kHz ses,
+    selamlama hat bağlanınca).
+    """
+    telefon = kanal == "telefon"
     logger.info(
-        "SERA görüşmesi başlıyor (model: {}, {})",
+        "SERA görüşmesi başlıyor (kanal: {}, model: {}, {})",
+        kanal,
         ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"),
         f"alarm: {alarm['ad']}" if alarm else "alarm yok",
     )
@@ -148,8 +188,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         ),
     )
 
-    araclar = await araclari_baglan()
-    context = LLMContext(tools=araclar) if araclar else LLMContext()
+    mcp_araclari = await araclari_baglan()
+    araclar = ToolsSchema(
+        standard_tools=[*(mcp_araclari.standard_tools if mcp_araclari else []), BITIR_ARACI]
+    )
+    context = LLMContext(tools=araclar)
 
     @llm.event_handler("on_function_calls_started")
     async def on_function_calls_started(service, function_calls):
@@ -158,7 +201,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
-        user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()),
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=SileroVADAnalyzer(),
+            # Sıra kullanıcıdayken bu kadar saniye sessiz kalırsa on_user_turn_idle tetiklenir
+            user_idle_timeout=float(ayar("SESSIZLIK_SN", "12")),
+        ),
     )
 
     # İsteğe bağlı ses kaydı (SES_KAYDI=1): SERA'nın ürettiği ses ve kullanıcının sesi ayrı WAV dosyalarına.
@@ -209,31 +256,70 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     worker = PipelineWorker(
         pipeline,
-        params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
+        params=PipelineParams(
+            enable_metrics=True,
+            enable_usage_metrics=True,
+            # Telefon hattı 8 kHz taşır; baştan 8 kHz üretmek gereksiz dönüştürmeyi önler
+            **({"audio_in_sample_rate": 8000, "audio_out_sample_rate": 8000} if telefon else {}),
+        ),
         observers=[gecikme, sayac],
     )
-    runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
+    runner = WorkerRunner(handle_sigint=handle_sigint)
     await runner.add_workers(worker)
 
-    @worker.rtvi.event_handler("on_client_ready")
-    async def on_client_ready(rtvi):
-        # Sabit selamlama: modeli beklemeden hemen konuşur, metin bağlama da eklenir
+    async def selamla():
         # Metin bağlama doğrudan eklenir: kullanıcı selamlamanın sözünü kesse de (alarm okunurken
         # "tamam bakıyorum" demek gibi) döküm ve model alarmın okunduğunu bilir
         metin = alarm_selamlamasi(alarm) if alarm else SELAMLAMA
         context.add_message({"role": "assistant", "content": metin})
         await worker.queue_frames([TTSSpeakFrame(metin, append_to_context=False)])
 
+    @worker.rtvi.event_handler("on_client_ready")
+    async def on_client_ready(rtvi):
+        if not telefon:
+            await selamla()
+
+    async def sure_siniri():
+        # Unutulan / takılan görüşmeler sonsuza kadar açık kalmasın (telefonda dakika ücreti işler)
+        await asyncio.sleep(int(ayar("MAKS_GORUSME_SN", "600")))
+        logger.warning("Görüşme azami süreye ulaştı, kapatılıyor")
+        await worker.queue_frames([EndFrame()])
+
+    sinir_gorevi: asyncio.Task | None = None
+
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
-        nonlocal baslangic
+        nonlocal baslangic, sinir_gorevi
         baslangic = time.time()
-        logger.info("Tarayıcı bağlandı")
+        sinir_gorevi = asyncio.create_task(sure_siniri())
+        logger.info("{} bağlandı", "Telefon hattı" if telefon else "Tarayıcı")
+        if telefon:
+            await selamla()
 
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
-        logger.info("Tarayıcı ayrıldı, görüşme kapanıyor")
+        logger.info("{} ayrıldı, görüşme kapanıyor", "Telefon hattı" if telefon else "Tarayıcı")
         await runner.cancel()
+
+    sessizlik_sayisi = 0
+
+    @user_aggregator.event_handler("on_user_turn_started")
+    async def on_user_turn_started(aggregator, strategy):
+        nonlocal sessizlik_sayisi
+        sessizlik_sayisi = 0
+
+    @user_aggregator.event_handler("on_user_turn_idle")
+    async def on_user_turn_idle(aggregator):
+        # Önce bir kez sor; yine ses yoksa (hat düştü, telefon cepte açıldı...) veda edip kapat
+        nonlocal sessizlik_sayisi
+        sessizlik_sayisi += 1
+        if sessizlik_sayisi == 1:
+            await worker.queue_frames([TTSSpeakFrame("Sizi duyamıyorum, orada mısınız?")])
+        else:
+            logger.info("Kullanıcı sessiz kaldı, görüşme kapatılıyor")
+            await worker.queue_frames(
+                [TTSSpeakFrame("Sizi duyamadığım için görüşmeyi sonlandırıyorum. İyi günler."), EndFrame()]
+            )
 
     @user_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message: UserTurnStoppedMessage):
@@ -246,20 +332,24 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     try:
         await runner.run()
     finally:
+        if sinir_gorevi:
+            sinir_gorevi.cancel()
         # Görüşme bitti: özet + karar. Görev iptal edilse bile analiz tamamlansın diye ayrı görevde.
         analiz = asyncio.ensure_future(
             gorusmeyi_degerlendir(
                 context.get_messages(),
                 baslangic=baslangic,
                 alarm=alarm,
-                oturum=runner_args.session_id,
+                oturum=oturum,
                 sayac=sayac,
+                webhook=webhook,
             )
         )
         try:
-            await asyncio.shield(analiz)
+            return await asyncio.shield(analiz)
         except Exception as e:
             logger.exception("Görüşme sonu analizi çalışmadı: {}", e)
+            return None
 
 
 async def bot(runner_args: RunnerArguments):
@@ -274,7 +364,12 @@ async def bot(runner_args: RunnerArguments):
         ),
     }
     transport = await create_transport(runner_args, transport_params)
-    await run_bot(transport, runner_args)
+    await run_bot(
+        transport,
+        alarm=gorusme_alarmi(runner_args),
+        oturum=runner_args.session_id,
+        handle_sigint=runner_args.handle_sigint,
+    )
 
 
 if __name__ == "__main__":

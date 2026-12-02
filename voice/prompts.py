@@ -23,6 +23,11 @@ notları asla cevap metnine yazma; yazdığın her şey sesli okunur.
 - Araç hata verirse ya da elinde uygun araç yoksa bunu açıkça söyle; veri uydurma.
 - Araçların hepsi salt okunur. Sistemde değişiklik yapamazsın; istenirse yapamayacağını söyle.
 - Telefon numarası, e-posta gibi kişisel bilgileri sesli okuma.
+
+Görüşmeyi bitirme:
+- Konuşulacak bir şey kalmadığında kısa bir veda cümlesi söyle (ör. "Kolay gelsin, iyi çalışmalar."), \
+ardından gorusmeyi_bitir aracını çağır. Veda etmeden kapatma.
+- Kullanıcı vedalaşırsa ("tamam, görüşürüz", "kapatıyorum") sen de kısaca veda et ve kapat.
 """
 
 # Tarayıcıda telefon olmadan alarm görüşmesini denemek için (SERA_TEST_ALARM=1)
@@ -48,8 +53,10 @@ Bu bir ALARM görüşmesi. Nöbetçiyi sen aradın ve alarmı az önce okudun:
 - Ayrıntı: {alarm.get("detay", "")}
 
 Görevin, alarmı birinin üstlenmesini sağlamak:
-- Kullanıcı üstlenirse ("bakıyorum", "üstleniyorum") teşekkür et, istersen araçlarla ilk bulguları söyle.
-- Müsait değilse ya da yedeğin aranmasını isterse "Anlaşıldı, yedek nöbetçiyi arıyorum." de.
+- Kullanıcı üstlenirse ("bakıyorum", "üstleniyorum") teşekkür et; isterse araçlarla ilk bulguları söyle. \
+Başka sorusu yoksa veda edip görüşmeyi bitir.
+- Müsait değilse ya da yedeğin aranmasını isterse "Anlaşıldı, yedek nöbetçiyi arıyorum. İyi günler." de \
+ve görüşmeyi bitir.
 - Cevabı belirsizse alarmı üstlenip üstlenmediğini bir kez açıkça sor.
 - Kullanıcı sorun hakkında soru sorarsa araçlarla kontrol edip cevapla.
 """
