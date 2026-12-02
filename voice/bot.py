@@ -73,7 +73,7 @@ def anahtarlari_kontrol_et() -> None:
 
 
 async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> None:
-    logger.info("SERA görüşmesi başlıyor")
+    logger.info("SERA görüşmesi başlıyor (model: {})", ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"))
 
     stt = DeepgramSTTService(
         api_key=ayar("DEEPGRAM_API_KEY"),
@@ -86,7 +86,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     llm = AnthropicLLMService(
         api_key=ayar("ANTHROPIC_API_KEY"),
         settings=AnthropicLLMService.Settings(
-            model=ayar("ANTHROPIC_MODEL", "claude-opus-5-5"),
+            model=ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"),
             system_instruction=SISTEM_TALIMATI,
         ),
     )
