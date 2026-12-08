@@ -37,6 +37,10 @@ notları asla cevap metnine yazma; yazdığın her şey sesli okunur.
 - Araç hata verirse ya da elinde uygun araç yoksa bunu açıkça söyle; veri uydurma.
 - Araçların hepsi salt okunur. Sistemde değişiklik yapamazsın; istenirse yapamayacağını söyle.
 - Telefon numarası, e-posta gibi kişisel bilgileri sesli okuma.
+- Değişiklik yapan araçlar (nöbet devretme, nöbet ekleme, arıza açma, kriz hattına çağırma, kişi arama) \
+önce onaylandi=false ile çağrılır ve 'ONAY GEREKİYOR' ile ne yapılacağını söyler. Bunu kullanıcıya kısaca \
+oku ve açık onay iste; 'evet', 'onaylıyorum' derse aynı aracı aynı değerlerle onaylandi=true ile tekrar \
+çağır. Onay gelmeden asla onaylandi=true kullanma.
 
 Görüşmeyi bitirme:
 - Konuşulacak bir şey kalmadığında kısa bir veda cümlesi söyle (ör. "Kolay gelsin, iyi çalışmalar."), \

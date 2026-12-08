@@ -18,6 +18,7 @@ import wave
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 from loguru import logger
@@ -94,25 +95,41 @@ def anahtarlari_kontrol_et() -> None:
         sys.exit(1)
 
 
-async def araclari_baglan() -> ToolsSchema | None:
-    """ops-mcp (MCP sunucusu) araçlarını alır. Ayar yoksa ya da bağlanamazsa SERA araçsız devam eder."""
-    url, token = ayar("MCP_URL"), ayar("MCP_TOKEN")
-    if not (url and token):
-        logger.warning("MCP_URL / MCP_TOKEN boş: SERA araçsız (canlı veri olmadan) konuşacak")
-        return None
+async def _mcp_araclari(ad: str, url: str, token: str) -> list:
+    """Bir MCP sunucusunun araçları; bağlanamazsa boş liste (görüşme düşmez)."""
     try:
         mcp = MCPClient(
             server_params=StreamableHttpParameters(
                 url=url, headers={"Authorization": f"Bearer {token}"}, timeout=15
             )
         )
-        araclar = await mcp.tools()
-        adlar = [f.name for f in araclar.standard_tools]
-        logger.info("MCP bağlandı: {} araç ({})", len(adlar), ", ".join(adlar))
-        return araclar
-    except Exception as e:  # bağlantı hatası görüşmeyi düşürmesin
-        logger.error("MCP'ye bağlanılamadı, SERA araçsız devam ediyor: {}", e)
+        araclar = (await mcp.tools()).standard_tools
+        logger.info("MCP {} bağlandı: {} araç ({})", ad, len(araclar), ", ".join(f.name for f in araclar))
+        return list(araclar)
+    except Exception as e:
+        logger.error("MCP {} bağlanamadı, onsuz devam ediliyor: {}", ad, e)
+        return []
+
+
+async def araclari_baglan() -> ToolsSchema | None:
+    """MCP sunucularının araçlarını toplar:
+    - ops-mcp (MCP_URL / MCP_TOKEN): satış, ödeme, sistem sağlığı, hatalar...
+    - Purpleline MCP (PURPLELINE_MCP_URL / PURPLELINE_MCP_TOKEN): nöbet, alarm geçmişi, arıza süreçleri;
+      anahtarın izni varsa nöbet devretme, arıza açma, kriz hattına çağırma.
+    Aynı adlı araç iki sunucuda varsa Purpleline'ınki kullanılır (nöbetin asıl kaynağı)."""
+    sunucular = [
+        ("ops", ayar("MCP_URL"), ayar("MCP_TOKEN")),
+        ("purpleline", ayar("PURPLELINE_MCP_URL"), ayar("PURPLELINE_MCP_TOKEN")),
+    ]
+    birlesik: dict[str, Any] = {}
+    for ad, url, token in sunucular:
+        if url and token:
+            for arac in await _mcp_araclari(ad, url, token):
+                birlesik[arac.name] = arac  # sonraki (Purpleline) aynı adı ezer
+    if not birlesik:
+        logger.warning("Hiçbir MCP sunucusu ayarlı/erişilebilir değil: SERA araçsız konuşacak")
         return None
+    return ToolsSchema(standard_tools=list(birlesik.values()))
 
 
 async def gorusmeyi_bitir(params: FunctionCallParams) -> None:
