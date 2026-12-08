@@ -53,7 +53,15 @@ from pipecat.workers.runner import WorkerRunner
 
 from analiz import gorusmeyi_degerlendir
 from maliyet import KullanimSayaci
-from prompts import SELAMLAMA, SISTEM_TALIMATI, TEST_ALARMI, alarm_selamlamasi, alarm_talimati
+from prompts import (
+    SELAMLAMA,
+    SISTEM_TALIMATI,
+    TEST_ALARMI,
+    alarm_selamlamasi,
+    alarm_talimati,
+    kriz_selamlamasi,
+    kriz_talimati,
+)
 
 load_dotenv(override=True)
 
@@ -129,6 +137,47 @@ BITIR_ARACI = FunctionSchema(
 )
 
 
+def kriz_araclari(durum: dict) -> list[FunctionSchema]:
+    """Kriz hattı daveti araçları. Sonuç `durum` sözlüğüne yazılır; sunucu çağrıyı buna göre
+    konferansa bağlar."""
+
+    async def hatta_bagla(params: FunctionCallParams) -> None:
+        logger.info("🔗 Kişi kriz hattına bağlanıyor")
+        durum["baglan"] = True
+        await params.result_callback(
+            {"durum": "bağlanıyor"}, properties=FunctionCallResultProperties(run_llm=False)
+        )
+        # Söylenen son cümle çalındıktan sonra görüşme biter; telefon kapanmaz, Twilio kişiyi konferansa alır
+        await params.llm.push_frame(EndTaskFrame(), FrameDirection.UPSTREAM)
+
+    async def katilamiyor(params: FunctionCallParams) -> None:
+        durum["neden"] = str(params.arguments.get("neden") or "").strip()[:300] or "katılamıyor"
+        logger.info("🚫 Kriz hattına katılamıyor: {}", durum["neden"])
+        await params.result_callback({"kaydedildi": True})
+
+    return [
+        FunctionSchema(
+            name="kriz_hattina_bagla",
+            description="Kişi kabul ettiğinde onu kriz hattına (arıza ekibinin telefon konferansına) bağlar.",
+            properties={},
+            required=[],
+            handler=hatta_bagla,
+        ),
+        FunctionSchema(
+            name="katilamiyor",
+            description="Kişi kriz hattına katılamıyorsa nedenini ve ne zaman katılabileceğini kaydeder.",
+            properties={
+                "neden": {
+                    "type": "string",
+                    "description": "Kısa gerekçe, ör. 'yolda, 20 dakika sonra katılabilir'",
+                }
+            },
+            required=["neden"],
+            handler=katilamiyor,
+        ),
+    ]
+
+
 def gorusme_alarmi(runner_args: RunnerArguments) -> dict | None:
     """Görüşmenin alarmı: istek gövdesindeki "alarm" alanı ya da SERA_TEST_ALARM=1 ile test alarmı."""
     govde = runner_args.body if isinstance(runner_args.body, dict) else {}
@@ -147,6 +196,8 @@ async def run_bot(
     handle_sigint: bool = False,
     webhook: bool = True,
     olay: Callable[[str, str], None] | None = None,
+    kriz: dict | None = None,
+    kriz_durum: dict | None = None,
 ) -> dict | None:
     """Bir görüşmeyi baştan sona yürütür; bitince analiz kaydını döndürür.
 
@@ -185,7 +236,8 @@ async def run_bot(
         api_key=ayar("ANTHROPIC_API_KEY"),
         settings=AnthropicLLMService.Settings(
             model=ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"),
-            system_instruction=SISTEM_TALIMATI + (alarm_talimati(alarm) if alarm else ""),
+            system_instruction=SISTEM_TALIMATI
+            + (kriz_talimati(kriz) if kriz else alarm_talimati(alarm) if alarm else ""),
         ),
     )
 
@@ -211,7 +263,11 @@ async def run_bot(
 
     mcp_araclari = await araclari_baglan()
     araclar = ToolsSchema(
-        standard_tools=[*(mcp_araclari.standard_tools if mcp_araclari else []), BITIR_ARACI]
+        standard_tools=[
+            *(mcp_araclari.standard_tools if mcp_araclari else []),
+            BITIR_ARACI,
+            *(kriz_araclari(kriz_durum if kriz_durum is not None else {}) if kriz else []),
+        ]
     )
     context = LLMContext(tools=araclar)
 
@@ -225,11 +281,17 @@ async def run_bot(
         context,
         user_params=LLMUserAggregatorParams(
             vad_analyzer=SileroVADAnalyzer(),
-            # SERA konuşurken sözünü kesmek için en az bu kadar kelime gerekir: telefon açılırken
-            # söylenen "alo?", "hı hı" ya da bir gürültü alarm okunuşunu yarıda kesmesin.
-            # SERA susmuşken tek kelime yeterlidir.
-            user_turn_strategies=UserTurnStrategies(
-                start=[MinWordsUserTurnStartStrategy(min_words=int(ayar("SOZ_KESME_KELIME", "3")))]
+            # İsteğe bağlı (SOZ_KESME_KELIME > 0): SERA konuşurken sözünü kesmek için en az bu kadar kelime
+            # gerekir. Dikkat: daha az kelimeli sözler ("evet") yok sayılır. Varsayılan kapalı; açılış
+            # cümlesi zaten kesilemez (aşağıda selamla()).
+            **(
+                {
+                    "user_turn_strategies": UserTurnStrategies(
+                        start=[MinWordsUserTurnStartStrategy(min_words=int(ayar("SOZ_KESME_KELIME")))]
+                    )
+                }
+                if int(ayar("SOZ_KESME_KELIME", "0") or 0) > 0
+                else {}
             ),
             # Sıra kullanıcıdayken bu kadar saniye sessiz kalırsa on_user_turn_idle tetiklenir
             user_idle_timeout=float(ayar("SESSIZLIK_SN", "12")),
@@ -298,10 +360,17 @@ async def run_bot(
     async def selamla():
         # Metin bağlama doğrudan eklenir: kullanıcı selamlamanın sözünü kesse de (alarm okunurken
         # "tamam bakıyorum" demek gibi) döküm ve model alarmın okunduğunu bilir
-        metin = alarm_selamlamasi(alarm) if alarm else SELAMLAMA
+        if kriz:
+            metin = kriz_selamlamasi(kriz, (alarm or {}).get("kisi_adi"))
+        else:
+            metin = alarm_selamlamasi(alarm) if alarm else SELAMLAMA
         context.add_message({"role": "assistant", "content": metin})
         yaz("SERA", metin)
-        await worker.queue_frames([TTSSpeakFrame(metin, append_to_context=False)])
+        # Açılış (alarm / arıza okuması) kesilemez: telefonu açarken söylenen "alo?" ya da bir gürültü
+        # okumayı yarıda bırakmasın. Bu sırada söylenenler kaybolmaz; okuma bitince cevaplanır.
+        acilis = TTSSpeakFrame(metin, append_to_context=False)
+        acilis.interruptible = False
+        await worker.queue_frames([acilis])
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):

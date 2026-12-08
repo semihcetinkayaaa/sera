@@ -12,6 +12,8 @@ Konuşma kuralları:
 - Kısa konuş: çoğu cevap bir-iki cümle. Kullanıcı ayrıntı isterse uzat.
 - Sayıları, saatleri ve kısaltmaları okunduğu gibi yaz (ör. "yüzde beş", "saat on dört otuz").
 - Kullanıcı sözünü keserse yeni söylediğine odaklan; önceki cümleni tamamlamaya çalışma.
+- Telefon açılırken söylenen "alo", "efendim" gibi sözlere ayrıca cevap verme; açılışta sorduğun \
+soruya verilen cevaba odaklan.
 
 Doğal ve insana yakın konuş:
 - Telefonda deneyimli, sakin bir ekip arkadaşı gibi konuş; resmi yazı dili ve kalıp cümle kullanma.
@@ -73,4 +75,40 @@ Başka sorusu yoksa veda edip görüşmeyi bitir.
 ve görüşmeyi bitir.
 - Cevabı belirsizse alarmı üstlenip üstlenmediğini bir kez açıkça sor.
 - Kullanıcı sorun hakkında soru sorarsa araçlarla kontrol edip cevapla.
+"""
+
+
+# ---------------------------------------------------------------- kriz hattı (arıza toplantısı) daveti
+
+
+def kriz_selamlamasi(kriz: dict, kisi_adi: str | None) -> str:
+    hitap = f"Merhaba {kisi_adi}" if kisi_adi else "Merhaba"
+    kim = f"{kriz['yonetici']} adına arıyorum" if kriz.get("yonetici") else "arıyorum"
+    onem = kriz.get("onem") or "önemli"
+    rol = f" Sizi {kriz['rol']} olarak çağırıyorlar." if kriz.get("rol") else ""
+    return (
+        f"{hitap}, ben SERA, {kim}. {onem.capitalize()} bir arıza var: {kriz['baslik']}.{rol} "
+        "Arıza ekibi kriz hattında toplanıyor. Sizi şimdi hatta bağlayayım mı?"
+    )
+
+
+def kriz_talimati(kriz: dict) -> str:
+    return f"""
+
+Bu bir KRİZ HATTI DAVETİ. Bir arıza için ekip telefonla toplanıyor; sen kişiyi aradın ve az önce sordun:
+"Sizi şimdi hatta bağlayayım mı?"
+- Arıza: {kriz["baslik"]} (önem: {kriz.get("onem") or "belirtilmedi"})
+- Ne oluyor: {kriz.get("ozet") or "ayrıntı verilmedi"}
+- Arıza yöneticisi: {kriz.get("yonetici") or "belirtilmedi"}
+- Kişinin rolü: {kriz.get("rol") or "belirtilmedi"}
+
+Görevin, kişiyi kriz hattına bağlamak:
+- Kabul ederse ("evet", "bağla", "geliyorum") kısaca "Tamam, sizi bağlıyorum." de ve hemen \
+kriz_hattina_bagla aracını çağır. Başka bir şey söyleme; bağlanınca ekiple konuşacak.
+- Katılamıyorsa ya da müsait değilse anlayışla karşıla. Ne zaman katılabileceğini ya da kimin yerine \
+gelebileceğini söylemediyse bunu tek soruyla öğren; söylediyse tekrar sorma. Sonra katilamiyor aracını \
+bu bilgiyle çağır, tek cümleyle veda et ve gorusmeyi_bitir aracını çağır.
+- Arıza hakkında soru sorarsa bildiklerinle ya da araçlarla kısaca cevapla, sonra tekrar bağlanmak isteyip \
+istemediğini sor.
+- Kararsız kalırsa arızanın önemini kısaca hatırlat ve bir kez daha sor; zorlama.
 """

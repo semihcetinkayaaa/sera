@@ -92,6 +92,15 @@ class Arama(Taban):
     maliyet: Mapped[dict[str, Any] | None] = mapped_column(default=None)
     dokum: Mapped[list[Any] | None] = mapped_column(default=None)
     hata: Mapped[str | None] = mapped_column(Text, default=None)
+    # Kriz hattı (arıza toplantısı) daveti: SERA kişiyi arar, kabul ederse Twilio konferansına bağlar
+    tur: Mapped[str] = mapped_column(String(20), default="alarm", server_default="alarm")  # alarm | kriz
+    oda: Mapped[str | None] = mapped_column(String(80), default=None)  # konferans odası adı
+    kriz: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # başlık, önem, özet, yönetici, rol
+    # katılım durumu buraya bildirilir
+    geri_bildirim_url: Mapped[str | None] = mapped_column(Text, default=None)
+    # katildi | ayrildi | gelemiyor | ulasilamadi
+    katilim: Mapped[str | None] = mapped_column(String(20), default=None)
+    konferans_sid: Mapped[str | None] = mapped_column(String(64), default=None)
 
     baslatan: Mapped[Kullanici | None] = relationship(lazy="joined")
 

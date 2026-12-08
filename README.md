@@ -81,3 +81,16 @@ python yonetim.py yonetici-olustur --eposta ad@ornek.com --ad "Ad Soyad"
 
 Diğer kullanıcıları yönetici panelin **Kullanıcılar** sekmesinden ekler. Entegrasyonlar (n8n) panel hesabı yerine
 `Authorization: Bearer <SERA_API_TOKEN>` ile çağırır. Şema: `uv run alembic upgrade head` (Docker açılışta kendisi çalıştırır).
+
+## Kriz hattı (arıza toplantısı)
+
+Purpleline'daki arıza süreçleri katılımcıları SERA ile telefonla çağırır:
+
+| Uç | Ne yapar |
+|---|---|
+| `POST /api/v1/kriz/davetler` | `{telefon, kisi_adi, oda, dogrudan, kriz{baslik, onem, ozet, yonetici, rol}, geri_bildirim_url}` — SERA arar, arızayı anlatır, kabul edeni Twilio konferansına (`sera-<oda>`) bağlar. `dogrudan: true` konuşmadan bağlar |
+| `POST /api/v1/kriz/katilimcilar/{id}` | `{islem: sessiz \| sesli \| cikar}` — hattaki kişiyi yönetir |
+| `POST /twilio/konferans` | Twilio konferans olayları (katıldı / ayrıldı) |
+
+Sonuç `geri_bildirim_url`'e `{olay: katildi | ayrildi | gelemiyor | ulasilamadi, not, gorusme_id}` olarak POST edilir.
+Kabul eden kişinin telefonu kapanmaz: SERA'nın ses akışı biter, Twilio TwiML'de sıradaki adım olan konferansa geçer.

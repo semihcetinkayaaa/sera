@@ -261,7 +261,7 @@
           <div class="filtreler">
             <select id="fKarar" aria-label="Karar">
               <option value="">Tüm kararlar</option><option value="ustlendi">Üstlendi</option><option value="yedek_istendi">Yedek istendi</option>
-              <option value="ustlenmedi">Üstlenmedi</option><option value="konusulmadi">Konuşulmadı</option><option value="ulasilamadi">Ulaşılamadı</option><option value="alarm_yok">Alarm yok</option>
+              <option value="ustlenmedi">Üstlenmedi</option><option value="konusulmadi">Konuşulmadı</option><option value="ulasilamadi">Ulaşılamadı</option><option value="alarm_yok">Alarm yok</option><option value="katildi">Kriz hattına katıldı</option><option value="gelemiyor">Kriz hattına katılamıyor</option>
             </select>
             <select id="fKaynak" aria-label="Kaynak"><option value="">Tüm kaynaklar</option><option value="panel">Panel</option><option value="api">Entegrasyon (n8n)</option><option value="web">Tarayıcı görüşmesi</option></select>
           </div>
@@ -357,6 +357,7 @@
   const KARAR = {
     ustlendi: ["Üstlendi", "r-ok"], yedek_istendi: ["Yedek istendi", "r-warn"], ustlenmedi: ["Üstlenmedi", "r-bad"],
     konusulmadi: ["Konuşulmadı", "r-bad"], ulasilamadi: ["Ulaşılamadı", "r-bad"], alarm_yok: ["Alarm yok", ""],
+    katildi: ["Kriz hattına katıldı", "r-ok"], gelemiyor: ["Katılamıyor", "r-warn"],
   };
   const SONUC = { cevaplandi: "Cevaplandı", cevapsiz: "Cevapsız", mesgul: "Meşgul", basarisiz: "Başarısız", telesekreter: "Telesekreter", iptal: "İptal", kesildi: "Kesildi", web: "Tarayıcı görüşmesi", baglanmadi: "Bağlanmadı" };
   const durumAdi = (d) => (DURUMLAR.find(([k]) => k === d) || [d, d])[1];

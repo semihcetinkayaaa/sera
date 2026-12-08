@@ -23,10 +23,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import aiohttp
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from loguru import logger
+from pipecat.frames.frames import CancelFrame, EndFrame
 from pipecat.runner.utils import parse_telephony_websocket
 from pipecat.serializers.twilio import TwilioFrameSerializer
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
@@ -35,7 +37,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client as TwilioClient
-from twilio.twiml.voice_response import Connect, VoiceResponse
+from twilio.twiml.voice_response import Connect, Dial, VoiceResponse
 
 from analiz import webhooka_gonder
 from bot import anahtarlari_kontrol_et, ayar, run_bot
@@ -143,6 +145,9 @@ def gorunum(a: Arama, dokum: bool = False) -> dict[str, Any]:
         "gorusme_baslangic": iso(a.gorusme_baslangic),
         "bitis": iso(a.bitis),
         "son_satir": (calisma.get("canli") or [None])[-1],
+        "tur": a.tur,
+        "katilim": a.katilim,
+        "kriz": a.kriz,
     }
     if dokum:
         sonuc["dokum"] = a.dokum if a.dokum is not None else calisma.get("canli", [])
@@ -164,7 +169,10 @@ async def sonuclandir(gid: str) -> None:
         if not a or a.durum == "bitti":
             return
         kayit = calisma.get("kayit")
-        if a.arama_sonucu == "telesekreter":
+        kriz_bildirimi: tuple[str, str | None] | None = None
+        if a.tur == "kriz":
+            a.karar, kriz_bildirimi = kriz_karari(a, kayit, calisma.get("kriz_durum") or {})
+        elif a.arama_sonucu == "telesekreter":
             a.karar = "ulasilamadi"  # telesekretere konuşulan alarm üstlenilmiş sayılmaz
         elif kayit:
             a.karar = kayit["analiz"]["karar"]
@@ -189,7 +197,45 @@ async def sonuclandir(gid: str) -> None:
         await s.refresh(a)
         logger.info("☎️  Arama {} bitti: {} / {}", gid[:8], a.arama_sonucu, a.karar)
         gorunus = gorunum(a)
-    await webhooka_gonder(gorunus)
+        tur, bildirim_url = a.tur, a.geri_bildirim_url
+    if tur == "kriz":
+        if kriz_bildirimi and bildirim_url:
+            await kriz_bildir(bildirim_url, gid, *kriz_bildirimi)
+    else:
+        await webhooka_gonder(gorunus)
+
+
+ULASILAMADI_NEDEN = {
+    "cevapsiz": "telefonu açmadı",
+    "mesgul": "meşguldü",
+    "telesekreter": "telesekretere düştü",
+    "basarisiz": "arama bağlanamadı",
+    "iptal": "arama iptal edildi",
+    "kesildi": "görüşme yarım kaldı",
+}
+
+
+def kriz_karari(a: Arama, kayit: dict | None, kriz_durum: dict) -> tuple[str, tuple[str, str | None] | None]:
+    """Kriz hattı davetinin sonucu: (karar, Purpleline'a gidecek bildirim ya da None).
+    Katılım bildirimi konferans olayından ayrıca gelir; burada yalnızca katılmayanlar bildirilir."""
+    if a.katilim in ("katildi", "ayrildi") or kriz_durum.get("baglan"):
+        return "katildi", None
+    if kriz_durum.get("neden"):
+        return "gelemiyor", ("gelemiyor", kriz_durum["neden"])
+    if a.arama_sonucu in ULASILAMADI_NEDEN or not kayit or kayit["analiz"]["karar"] == "konusulmadi":
+        return "ulasilamadi", ("ulasilamadi", ULASILAMADI_NEDEN.get(a.arama_sonucu or "", "görüşme olmadı"))
+    ozet = (kayit.get("analiz") or {}).get("ozet")
+    return "gelemiyor", ("gelemiyor", ozet or "kriz hattına bağlanmayı kabul etmedi")
+
+
+async def kriz_bildir(url: str, gid: str, olay: str, not_: str | None = None) -> None:
+    """Kriz hattı katılım durumunu davet edenin verdiği adrese bildirir (ör. Purpleline)."""
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as oturum:
+            async with oturum.post(url, json={"olay": olay, "not": not_, "gorusme_id": gid}) as r:
+                logger.info("Kriz hattı bildirimi {} → {}: HTTP {}", gid[:8], olay, r.status)
+    except Exception as e:
+        logger.error("Kriz hattı bildirimi gönderilemedi ({}): {}", olay, e)
 
 
 # ---------------------------------------------------------------- API: aramalar
@@ -244,6 +290,14 @@ async def arama_baslat(
     baglan = Connect()
     baglan.stream(url=ws_adresi)
     twiml.append(baglan)
+    await twilio_aramasi(gid, telefon, twiml)
+    kim = k.kullanici.eposta if k.kullanici else "API"
+    logger.info("📞 Arama başlatıldı {} → {} ({})", gid[:8], maskele(telefon), kim)
+    return gorunum(await arama_getir(gid))
+
+
+async def twilio_aramasi(gid: str, telefon: str, twiml: VoiceResponse) -> None:
+    """Twilio ile aramayı başlatır (durum ve telesekreter geri çağrılarıyla). Hata olursa kaydı kapatır."""
     secenekler: dict[str, Any] = {
         "to": telefon,
         "from_": ayar("TWILIO_NUMARA"),
@@ -269,9 +323,130 @@ async def arama_baslat(
         await sonuclandir(gid)
         raise HTTPException(status_code=502, detail=f"Twilio araması başlatılamadı: {str(e)[:200]}") from e
     await guncelle(gid, twilio_sid=cagri.sid)
-    kim = k.kullanici.eposta if k.kullanici else "API"
-    logger.info("📞 Arama başlatıldı {} → {} ({})", gid[:8], maskele(telefon), kim)
+
+
+# ---------------------------------------------------------------- API: kriz hattı (arıza toplantısı)
+
+
+class Kriz(BaseModel):
+    baslik: str = Field(min_length=1, max_length=200)
+    onem: str = Field(default="", max_length=30)
+    ozet: str = Field(default="", max_length=1000)
+    yonetici: str = Field(default="", max_length=120)
+    rol: str = Field(default="", max_length=60)
+
+
+class KrizDavetIstegi(BaseModel):
+    telefon: str
+    kisi_adi: str | None = Field(default=None, max_length=60)
+    oda: str = Field(
+        pattern=r"^[A-Za-z0-9_-]{1,60}$", description="Konferans odası (aynı arıza için aynı ad)"
+    )
+    dogrudan: bool = Field(default=False, description="True: SERA konuşmadan kişiyi hemen hatta bağlar")
+    kriz: Kriz
+    geri_bildirim_url: str | None = Field(default=None, max_length=500)
+
+
+def konferans(twiml: VoiceResponse, oda: str) -> None:
+    """Kişiyi kriz hattına (Twilio konferansı) bağlayan TwiML. Katılma/ayrılma olayları SERA'ya bildirilir."""
+    dial = Dial()
+    dial.conference(
+        f"sera-{oda}",
+        beep=True,
+        start_conference_on_enter=True,
+        end_conference_on_exit=False,
+        wait_url="",  # tek başınayken müzik yerine sessizlik
+        status_callback=f"{genel_adres()}/twilio/konferans",
+        status_callback_event="join leave",
+        status_callback_method="POST",
+    )
+    twiml.append(dial)
+
+
+@app.post("/api/v1/kriz/davetler", status_code=201)
+async def kriz_daveti(
+    istek: KrizDavetIstegi, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    """Bir kişiyi kriz hattına çağırır: SERA arar, arızayı anlatır, kabul ederse konferansa bağlar.
+    Katılım durumu (katildi, ayrildi, gelemiyor, ulasilamadi) geri_bildirim_url'e POST edilir."""
+    telefon = re.sub(r"[\s()-]", "", istek.telefon)
+    if not E164.match(telefon):
+        raise HTTPException(status_code=422, detail="Telefon E.164 biçiminde olmalı (ör. +905321234567)")
+    if not (genel_adres() and ayar("TWILIO_NUMARA")):
+        raise HTTPException(status_code=503, detail="SERA_PUBLIC_URL / TWILIO_NUMARA ayarlı değil")
+    url = istek.geri_bildirim_url
+    yerel = bool(url and re.match(r"^http://(localhost|127\.0\.0\.1)[:/]", url))
+    if url and not (url.startswith("https://") or (yerel and not genel_adres().startswith("https"))):
+        raise HTTPException(status_code=422, detail="geri_bildirim_url https olmalı")
+    kriz = istek.kriz.model_dump()
+    a = Arama(
+        kaynak=k.kaynak,
+        baslatan_id=k.kullanici.id if k.kullanici else None,
+        telefon_maskeli=maskele(telefon),
+        tur="kriz",
+        oda=istek.oda,
+        kriz=kriz,
+        geri_bildirim_url=url,
+        alarm={
+            "ad": f"Kriz hattı: {istek.kriz.baslik}"[:200],
+            "onem": istek.kriz.onem or "kriz",
+            "detay": istek.kriz.ozet,
+            **({"kisi_adi": istek.kisi_adi.strip()} if istek.kisi_adi else {}),
+        },
+    )
+    s.add(a)
+    await s.commit()
+    gid = a.id
+    twiml = VoiceResponse()
+    if istek.dogrudan:
+        # Konuşma yok: kısa bir anonsla doğrudan hatta
+        CANLI[gid] = {"gizli": secrets.token_urlsafe(24), "ws_baglandi": False, "canli": []}
+        twiml.say(
+            f"Kriz hattına bağlanıyorsunuz: {istek.kriz.baslik}.", voice="Polly.Filiz", language="tr-TR"
+        )
+    else:
+        gizli = secrets.token_urlsafe(24)
+        CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": []}
+        baglan = Connect()
+        baglan.stream(url=re.sub(r"^http", "ws", genel_adres()) + f"/ws/{gid}/{gizli}")
+        twiml.append(baglan)
+    # SERA görüşmeyi "bağla" diyerek bitirirse ses akışı kapanır ve Twilio bir sonraki adıma geçer: konferans
+    konferans(twiml, istek.oda)
+    await twilio_aramasi(gid, telefon, twiml)
+    logger.info(
+        "🆘 Kriz hattı daveti {} → {} (oda {}, {})",
+        gid[:8],
+        maskele(telefon),
+        istek.oda,
+        "doğrudan" if istek.dogrudan else "SERA görüşmesiyle",
+    )
     return gorunum(await arama_getir(gid))
+
+
+class HatIslemi(BaseModel):
+    islem: str = Field(pattern="^(sessiz|sesli|cikar)$")
+
+
+@app.post("/api/v1/kriz/katilimcilar/{gid}")
+async def kriz_hat_islemi(
+    gid: str, istek: HatIslemi, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    """Kriz hattındaki kişiyi sessize al, sesini aç ya da hattan çıkar."""
+    a = await s.get(Arama, gid)
+    if not a or a.tur != "kriz":
+        raise HTTPException(status_code=404, detail="Kriz hattı görüşmesi bulunamadı")
+    if a.katilim != "katildi" or not (a.konferans_sid and a.twilio_sid):
+        raise HTTPException(status_code=409, detail="Kişi şu an kriz hattında değil")
+    katilimci = twilio().conferences(a.konferans_sid).participants(a.twilio_sid)
+    try:
+        if istek.islem == "cikar":
+            await asyncio.to_thread(katilimci.delete)
+        else:
+            await asyncio.to_thread(katilimci.update, muted=istek.islem == "sessiz")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Twilio işlemi yapılamadı: {str(e)[:200]}") from e
+    logger.info("Kriz hattı {} → {}", gid[:8], istek.islem)
+    return {"ok": True}
 
 
 @app.get("/api/v1/aramalar")
@@ -508,6 +683,44 @@ async def twilio_amd(gid: str, form: dict[str, str] = Depends(twilio_imzasi)) ->
     return Response(status_code=204)
 
 
+@app.post("/twilio/konferans")
+async def twilio_konferans(form: dict[str, str] = Depends(twilio_imzasi)) -> Response:
+    """Kriz hattı (konferans) olayları: kim katıldı, kim ayrıldı. Purpleline'a bildirilir."""
+    olay, call_sid = form.get("StatusCallbackEvent", ""), form.get("CallSid", "")
+    if olay not in ("participant-join", "participant-leave") or not call_sid:
+        return Response(status_code=204)
+    async with OturumYapici() as s:
+        a = await s.scalar(select(Arama).where(Arama.twilio_sid == call_sid, Arama.tur == "kriz"))
+        if not a:
+            return Response(status_code=204)
+        if olay == "participant-join":
+            a.katilim, a.konferans_sid = "katildi", form.get("ConferenceSid") or a.konferans_sid
+            if a.durum in ("araniyor", "caliyor"):  # doğrudan bağlananlar
+                a.durum, a.gorusme_baslangic = "gorusuluyor", simdi()
+        else:
+            a.katilim = "ayrildi"
+        await s.commit()
+        gid, url = a.id, a.geri_bildirim_url
+    logger.info("🆘 Kriz hattı {}: {}", gid[:8], "katıldı" if olay == "participant-join" else "ayrıldı")
+    if url:
+        await kriz_bildir(url, gid, "katildi" if olay == "participant-join" else "ayrildi")
+    return Response(status_code=204)
+
+
+class KrizSerializer(TwilioFrameSerializer):
+    """Kriz daveti kabul edildiyse görüşme sonunda telefonu KAPATMAZ: ses akışı kapanınca Twilio kişiyi
+    TwiML'deki konferansa (kriz hattı) alır. Kabul edilmediyse normal şekilde kapatır."""
+
+    def __init__(self, *args, kriz_durum: dict, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._kriz_durum = kriz_durum
+
+    async def serialize(self, frame):
+        if isinstance(frame, (EndFrame, CancelFrame)) and self._kriz_durum.get("baglan"):
+            return None
+        return await super().serialize(frame)
+
+
 # ---------------------------------------------------------------- ses akışı
 
 
@@ -526,11 +739,15 @@ async def ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
     a = await arama_getir(gid)
     await websocket.accept()
     _, call_data = await parse_telephony_websocket(websocket)
-    serializer = TwilioFrameSerializer(
+    kriz_durum: dict = {}
+    calisma["kriz_durum"] = kriz_durum
+    serializer_sinifi = KrizSerializer if a.tur == "kriz" else TwilioFrameSerializer
+    serializer = serializer_sinifi(
         stream_sid=call_data["stream_id"],
         call_sid=call_data["call_id"],
         account_sid=ayar("TWILIO_ACCOUNT_SID"),
         auth_token=ayar("TWILIO_AUTH_TOKEN"),
+        **({"kriz_durum": kriz_durum} if a.tur == "kriz" else {}),
     )
     transport = FastAPIWebsocketTransport(
         websocket=websocket,
@@ -551,7 +768,14 @@ async def ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
 
     try:
         calisma["kayit"] = await run_bot(
-            transport, alarm=a.alarm, oturum=gid, kanal="telefon", webhook=False, olay=canli_yaz
+            transport,
+            alarm=a.alarm,
+            oturum=gid,
+            kanal="telefon",
+            webhook=False,
+            olay=canli_yaz,
+            kriz=a.kriz if a.tur == "kriz" else None,
+            kriz_durum=kriz_durum,
         )
     finally:
         await sonuclandir(gid)
