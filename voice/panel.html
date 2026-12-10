@@ -210,6 +210,29 @@
   .denetim-liste { display: grid; gap: 4px; font-size: 12px; }
   .denetim-liste div { background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 5px 8px; }
 
+  /* MCP */
+  .mcp-duzen { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 980px) { .mcp-duzen { grid-template-columns: 1fr; } }
+  .mcp-duzen > * { min-width: 0; }
+  .nokta { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .nokta.bagli { background: var(--ok); } .nokta.hata { background: var(--bad); }
+  .mcp-ust { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 700px) { .mcp-ust { grid-template-columns: 1fr; } }
+  .baslik-satir { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; margin-bottom: 6px; }
+  .uyari-serit { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 9px 12px; font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .hata-serit { background: var(--bad-soft); color: var(--bad); border-radius: 8px; padding: 9px 12px; font-size: 13px; overflow-wrap: anywhere; }
+  .arac-satir { border-bottom: 1px solid var(--line); }
+  .arac-satir:last-child { border-bottom: none; }
+  .arac-ozet { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 14px; }
+  .arac-ozet input { width: auto; }
+  .arac-ozet .ad { font-weight: 600; font-size: 13px; font-family: ui-monospace, Consolas, monospace; }
+  .arac-ozet .acik { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .arac-ozet.kapali .ad, .arac-ozet.kapali .acik { opacity: .5; }
+  .arac-ayrinti { padding: 4px 14px 14px 44px; display: grid; gap: 10px; }
+  .arac-ayrinti pre { margin: 0; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; background: var(--bg); border-radius: 8px; padding: 8px 10px; max-height: 260px; overflow: auto; }
+  .etiket-yazma { background: var(--warn-soft); color: var(--warn); }
+  .etiket-okuma { background: var(--tool-soft); color: var(--tool); }
+
   /* test alanı */
   .test-kart { position: sticky; top: 72px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; }
   .test-kart .icerik { padding: 12px 14px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
@@ -268,6 +291,7 @@
       <button type="button" data-sekme="canli" class="secili">Canlı<span id="navSayac" class="sayac gizli"></span></button>
       <button type="button" data-sekme="gecmis">Geçmiş</button>
       <button type="button" data-sekme="agentlar">Agentlar</button>
+      <button type="button" data-sekme="mcp">MCP</button>
       <button type="button" data-sekme="kullanicilar" id="navKullanicilar" class="gizli">Kullanıcılar</button>
     </nav>
     <div class="kullanici">
@@ -418,8 +442,7 @@
               <label for="agSes">Ses</label><select id="agSes"></select>
               <label for="agHiz">Konuşma hızı (boş: normal, ör. 1.05)</label><input id="agHiz" inputmode="decimal" maxlength="10" placeholder="1.0">
               <label>Araçlar</label>
-              <label class="onay" style="margin-top:0"><input type="checkbox" id="agOps"> Ops araçları (sistem durumu)</label>
-              <label class="onay" style="margin-top:6px"><input type="checkbox" id="agPurpleline"> Purpleline araçları (nöbet, arıza)</label>
+              <div id="agMcpler"></div>
               <label class="onay" style="margin-top:6px"><input type="checkbox" id="agTumAraclar"> Seçili sunuculardaki tüm araçlar</label>
               <div class="arac-liste gizli" id="agAraclar" style="margin-top:8px"></div>
               <label for="agNot">Değişiklik notu (isteğe bağlı)</label>
@@ -471,6 +494,53 @@
           </form>
           <details class="test-gecmis" id="tGecmisKap"><summary>Bu agent'ın son testleri</summary><div id="tGecmis"></div></details>
         </aside>
+      </div>
+    </section>
+
+    <!-- MCP -->
+    <section id="sekme-mcp" class="gizli">
+      <div class="mcp-duzen">
+        <div class="kart">
+          <div class="kart-baslik">MCP sunucuları <button class="ikincil" type="button" id="mcpYeni">+ Sunucu ekle</button></div>
+          <div class="ag-liste" id="mcpListe"></div>
+        </div>
+        <div class="kart" id="mcpKart">
+          <div class="kart-baslik"><span id="mcpBaslik">Sunucu</span><span class="ag-ust" id="mcpRozetler"></span></div>
+          <div id="mcpSaltOkunur" class="salt-okunur-not gizli">MCP sunucularını yalnızca yöneticiler düzenleyebilir.</div>
+          <form class="icerik" id="mcpForm" autocomplete="off" style="display:grid;gap:12px">
+            <div class="mcp-ust">
+              <div><label for="mcpAd">Ad</label><input id="mcpAd" required minlength="2" maxlength="80"></div>
+              <div><label for="mcpUrl">Adres (URL)</label><input id="mcpUrl" required placeholder="https://ornek.com/mcp" maxlength="500"></div>
+              <div><label for="mcpTasima">Bağlantı türü</label>
+                <select id="mcpTasima"><option value="http">Streamable HTTP (önerilen)</option><option value="sse">SSE (eski sunucular)</option></select></div>
+              <div><label for="mcpKimlik">Kimlik doğrulama</label>
+                <select id="mcpKimlik"><option value="bearer">Bearer token</option><option value="anahtar">API anahtarı (başlıkta)</option><option value="yok">Yok</option></select></div>
+              <div id="mcpBaslikKap"><label for="mcpAnahtarBasligi">API anahtarı başlığı</label><input id="mcpAnahtarBasligi" placeholder="X-API-Key" maxlength="80"></div>
+              <div id="mcpGizliKap"><label for="mcpGizli">Token / anahtar</label>
+                <input id="mcpGizli" type="password" autocomplete="new-password" maxlength="4000">
+                <label class="onay gizli" id="mcpGizliSilKap" style="margin-top:6px"><input type="checkbox" id="mcpGizliSil"> Kayıtlı değeri sil</label></div>
+            </div>
+            <div>
+              <label>Özel başlıklar (isteğe bağlı; değerler şifreli saklanır)</label>
+              <div id="mcpBasliklar"></div>
+              <button class="ikincil" type="button" id="mcpBaslikEkle">+ Başlık ekle</button>
+            </div>
+            <div class="mcp-ust">
+              <div><label for="mcpSira">Öncelik (aynı adlı araçta yüksek olan kazanır)</label><input id="mcpSira" type="number" min="0" max="1000"></div>
+              <div><label>&nbsp;</label><label class="onay" style="margin:6px 0 0"><input type="checkbox" id="mcpAktif"> Aktif (agent'lar kullanabilir)</label></div>
+            </div>
+            <div class="test-satir" style="flex-wrap:wrap">
+              <button class="birincil" type="submit" id="mcpKaydet">Kaydet</button>
+              <button class="ikincil" type="button" id="mcpSenkron">Bağlantıyı test et, araçları yenile</button>
+              <button class="ikincil tehlike" type="button" id="mcpSil">Sil</button>
+            </div>
+            <div id="mcpHata" class="hata gizli" style="margin:0"></div>
+            <div id="mcpBilgi" class="bilgi gizli" style="margin:0"></div>
+            <div id="mcpDurum"></div>
+          </form>
+          <div class="kart-baslik" style="border-top:1px solid var(--line)">Araçlar <span class="rozet" id="mcpAracSayisi"></span></div>
+          <div id="mcpAraclar"></div>
+        </div>
       </div>
     </section>
 
@@ -617,11 +687,12 @@
   function sekmeyeGec(ad) {
     sekme = ad;
     for (const b of $("nav").querySelectorAll("button")) b.classList.toggle("secili", b.dataset.sekme === ad);
-    for (const s of ["canli", "gecmis", "agentlar", "kullanicilar"]) goster($("sekme-" + s), s === ad);
+    for (const s of ["canli", "gecmis", "agentlar", "mcp", "kullanicilar"]) goster($("sekme-" + s), s === ad);
     clearInterval(zamanlayicilar.canli); clearInterval(zamanlayicilar.gecmis);
     if (ad === "canli") { canliYenile(); zamanlayicilar.canli = setInterval(canliYenile, 2000); }
     if (ad === "gecmis") { gecmisYenile(); zamanlayicilar.gecmis = setInterval(gecmisYenile, 15000); }
     if (ad === "kullanicilar") kullanicilariYenile();
+    if (ad === "mcp") mcpYenile();
     if (ad === "agentlar") {
       // Kaydedilmemiş değişiklik ya da süren test varsa form yeniden yüklenmez (taslak kaybolmasın)
       if (secenekler && (testSuruyor() || (yonetici() && taslakMi()))) agentSeciminiYenile().then(() => agentListesiCiz(seciliAgent && seciliAgent.id));
@@ -906,9 +977,9 @@
     }
     await agentSeciminiYenile();
     const hedef = seciliId ?? (seciliAgent && seciliAgent.id) ?? (agentlar[0] && agentlar[0].id);
+    try { aracListesi = await api("/api/v1/agent-araclari"); } catch { aracListesi = []; }
     agentListesiCiz(hedef);
     if (hedef != null) await agentAc(hedef); else yeniAgentFormu();
-    if (!aracListesi) api("/api/v1/agent-araclari").then((v) => { aracListesi = v; aracKutulariniCiz(); }).catch(() => {});
   }
 
   function agentListesiCiz(seciliId) {
@@ -952,7 +1023,7 @@
     $("agAd").value = a.ad; $("agIsim").value = a.isim; $("agAciklama").value = a.aciklama || "";
     $("agSelamlama").value = a.selamlama; $("agKisilik").value = a.kisilik;
     $("agModel").value = a.model; $("agSes").value = a.ses; $("agHiz").value = a.hiz || "";
-    $("agOps").checked = a.mcp_ops; $("agPurpleline").checked = a.mcp_purpleline;
+    seciliMcp = new Set(mcpVarsayilani(a)); mcpKutulariniCiz();
     $("agTumAraclar").checked = a.araclar == null;
     const l = a.llm || {};
     $("agYedek").value = l.yedek_model || ""; $("agEfor").value = l.efor || ""; $("agMaxToken").value = l.max_token ? String(l.max_token) : "";
@@ -1075,27 +1146,46 @@
     return "🛡️ " + o.ad + " · " + yon + " · " + aks + (o.ayrinti ? ": " + o.ayrinti : "");
   }
 
-  let seciliAraclar = new Set();
+  let seciliAraclar = new Set(), seciliMcp = new Set();
+  // Agent'ın kullandığı sunucular: kayıtlı liste ya da (eski ayar) ops/purpleline kutucukları
+  function mcpVarsayilani(a) {
+    const liste = aracListesi || [];
+    if (a.mcp != null) return a.mcp.filter((id) => liste.some((s) => s.id === id));
+    return liste.filter((s) => !(s.anahtar === "ops" && a.mcp_ops === false) && !(s.anahtar === "purpleline" && a.mcp_purpleline === false)).map((s) => s.id);
+  }
+  function mcpVerisi() {
+    const secili = [...seciliMcp].sort((x, y) => x - y);
+    // Eski ayarlı agent'ta seçim değişmediyse null kalır (gereksiz yeni sürüm açılmasın)
+    if (seciliAgent && seciliAgent.mcp == null && duzJson(secili) === duzJson([...mcpVarsayilani(seciliAgent)].sort((x, y) => x - y))) return null;
+    return secili;
+  }
+  function mcpKutulariniCiz() {
+    const kutu = $("agMcpler"), liste = aracListesi || [];
+    if (!liste.length) { kutu.replaceChildren(el("div", { class: "yardim", text: "Tanımlı MCP sunucusu yok (MCP sekmesinden ekleyin)." })); return; }
+    kutu.replaceChildren(...liste.map((sv) => {
+      const cb = el("input", { type: "checkbox", disabled: yonetici() ? null : "disabled" }); cb.checked = seciliMcp.has(sv.id);
+      cb.addEventListener("change", () => { cb.checked ? seciliMcp.add(sv.id) : seciliMcp.delete(sv.id); aracKutulariniCiz(); testRozetiYenile(); });
+      const durum = !sv.aktif ? " (kapalı)" : sv.durum === "hata" ? " (bağlantı hatası)" : "";
+      return el("label", { class: "onay", style: "margin-top:4px" }, cb, el("span", { class: "nokta " + (sv.aktif ? sv.durum : "") }), sv.ad + " · " + sv.araclar.length + " araç" + durum);
+    }));
+  }
   function aracKutulariniCiz() {
     const kutu = $("agAraclar"), tumu = $("agTumAraclar").checked;
     goster(kutu, !tumu);
     if (tumu) return;
-    if (!aracListesi) { kutu.replaceChildren(el("div", { class: "yardim", text: "Araç listesi yükleniyor…" })); return; }
-    const gruplar = [["ops", "Ops", $("agOps").checked], ["purpleline", "Purpleline", $("agPurpleline").checked]];
     kutu.replaceChildren();
-    for (const [anahtar, baslik, acik] of gruplar) {
-      if (!acik) continue;
-      const liste = aracListesi[anahtar] || [];
-      kutu.append(el("h4", { text: baslik + (liste.length ? "" : " (bağlantı yok)") }));
-      for (const t of liste) {
+    for (const sv of aracListesi || []) {
+      if (!seciliMcp.has(sv.id)) continue;
+      kutu.append(el("h4", { text: sv.ad + (sv.araclar.length ? "" : " (araç yok)") }));
+      for (const t of sv.araclar) {
         const cb = el("input", { type: "checkbox", value: t.ad, disabled: yonetici() ? null : "disabled" });
         cb.checked = seciliAraclar.has(t.ad);
-        cb.addEventListener("change", () => { cb.checked ? seciliAraclar.add(t.ad) : seciliAraclar.delete(t.ad); });
-        kutu.append(el("label", { class: "onay", title: t.aciklama }, cb, t.ad));
+        cb.addEventListener("change", () => { cb.checked ? seciliAraclar.add(t.ad) : seciliAraclar.delete(t.ad); testRozetiYenile(); });
+        kutu.append(el("label", { class: "onay", title: t.aciklama }, cb, t.ad + (t.etiket === "yazma" ? " ✏️" : "")));
       }
     }
   }
-  for (const id of ["agTumAraclar", "agOps", "agPurpleline"]) $(id).addEventListener("change", aracKutulariniCiz);
+  $("agTumAraclar").addEventListener("change", aracKutulariniCiz);
 
   $("agYeni").addEventListener("click", () => {
     if (!yonetici()) return hataYaz($("agHata"), "Yeni agent'ı yalnızca yöneticiler oluşturabilir.");
@@ -1107,8 +1197,9 @@
     return {
       ad: $("agAd").value.trim(), isim: $("agIsim").value.trim(), aciklama: $("agAciklama").value.trim() || null,
       selamlama: $("agSelamlama").value.trim(), kisilik: $("agKisilik").value, model: $("agModel").value,
-      ses: $("agSes").value, hiz: $("agHiz").value.trim() || null, mcp_ops: $("agOps").checked,
-      mcp_purpleline: $("agPurpleline").checked, araclar: $("agTumAraclar").checked ? null : [...seciliAraclar],
+      ses: $("agSes").value, hiz: $("agHiz").value.trim() || null,
+      mcp_ops: seciliAgent ? seciliAgent.mcp_ops : true, mcp_purpleline: seciliAgent ? seciliAgent.mcp_purpleline : true, mcp: mcpVerisi(),
+      araclar: $("agTumAraclar").checked ? null : [...seciliAraclar],
       llm: llmVerisi(), guardlar: guardVerisi(),
     };
   }
@@ -1125,6 +1216,7 @@
     const ayni = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
     return !["ad", "isim", "aciklama", "selamlama", "kisilik", "model", "ses", "hiz", "mcp_ops", "mcp_purpleline"].every((x) => ayni(f[x], k[x]))
       || !ayni(f.araclar && [...f.araclar].sort(), k.araclar && [...k.araclar].sort())
+      || !ayni(f.mcp && [...f.mcp].sort(), k.mcp && [...k.mcp].sort())
       || duzJson(f.llm) !== duzJson(k.llm)
       || duzJson(f.guardlar) !== duzJson(k.guardlar || secenekler.varsayilan_guardlar);
   }
@@ -1328,6 +1420,217 @@
     testSon = a; testDokumCiz(a); testArayuzu("bitti");
     if (a.durum === "bitti") testSonucu(a); else goster($("tSonuc"), false);
   }
+
+  // ------------------------------------------------ MCP sunucuları
+  let mcpler = [], mcpSecili = null; // mcpSecili: ayrıntı ya da null (yeni)
+  async function mcpYenile(seciliId) {
+    try { mcpler = await api("/api/v1/mcp-sunuculari"); } catch (err) { return hataYaz($("mcpHata"), err.message); }
+    const hedef = seciliId ?? (mcpSecili && mcpSecili.id) ?? (mcpler[0] && mcpler[0].id);
+    mcpListesiCiz(hedef);
+    if (hedef != null && mcpler.some((x) => x.id === hedef)) await mcpAc(hedef); else mcpFormu(null);
+  }
+  function mcpListesiCiz(seciliId) {
+    $("mcpListe").replaceChildren(...mcpler.map((sv) => {
+      const deg = sv.degisiklik;
+      const b = el("button", { type: "button", class: "ag-oge" + (sv.id === seciliId ? " secili" : "") + (sv.aktif ? "" : " kapali") },
+        el("b", {}, el("span", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "nokta " + sv.durum }), sv.ad),
+          !sv.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : deg ? el("span", { class: "rozet r-warn", text: "Değişti" }) : null),
+        el("small", { text: sv.acik_arac_sayisi + "/" + sv.arac_sayisi + " araç açık · " + (sv.son_senkron ? "senkron " + tarihSaat(sv.son_senkron) : "senkron edilmedi") }),
+        el("small", { text: sv.kullanan_agentlar.length ? "Kullanan: " + sv.kullanan_agentlar.join(", ") : "Kullanan agent yok" }));
+      b.addEventListener("click", () => { mcpListesiCiz(sv.id); mcpAc(sv.id); });
+      return b;
+    }));
+    if (!mcpler.length) $("mcpListe").append(el("div", { class: "bos", text: "Henüz MCP sunucusu yok." }));
+  }
+  async function mcpAc(id) {
+    hataYaz($("mcpHata"), ""); hataYaz($("mcpBilgi"), "");
+    let sv; try { sv = await api("/api/v1/mcp-sunuculari/" + id); } catch (err) { return hataYaz($("mcpHata"), err.message); }
+    mcpFormu(sv);
+  }
+  function baslikSatiri(ad = "", deger = "") {
+    const kutuAd = el("input", { placeholder: "Başlık adı", maxlength: "80" }), kutuDeger = el("input", { placeholder: "Değer", maxlength: "2000" });
+    kutuAd.value = ad; kutuDeger.value = deger;
+    const sil = el("button", { type: "button", class: "ikincil", text: "Kaldır" });
+    const satir = el("div", { class: "baslik-satir" }, kutuAd, kutuDeger, sil);
+    sil.addEventListener("click", () => satir.remove());
+    if (!yonetici()) for (const e of [kutuAd, kutuDeger, sil]) e.disabled = true;
+    return satir;
+  }
+  function kimlikAlanlari() {
+    const k = $("mcpKimlik").value;
+    goster($("mcpBaslikKap"), k === "anahtar"); goster($("mcpGizliKap"), k !== "yok");
+  }
+  $("mcpKimlik").addEventListener("change", kimlikAlanlari);
+  $("mcpBaslikEkle").addEventListener("click", () => $("mcpBasliklar").append(baslikSatiri()));
+
+  function mcpFormu(sv) {
+    mcpSecili = sv; const yeni = !sv, duzenler = yonetici();
+    $("mcpBaslik").textContent = yeni ? "Yeni MCP sunucusu" : sv.ad;
+    $("mcpRozetler").replaceChildren(...(yeni ? [] : [
+      el("span", { class: "rozet " + (sv.durum === "bagli" ? "r-ok" : sv.durum === "hata" ? "r-bad" : ""), text: { bagli: "Bağlı", hata: "Bağlantı hatası", bilinmiyor: "Denenmedi" }[sv.durum] || sv.durum }),
+      sv.ortamdan ? el("span", { class: "rozet", text: "Coolify ayarlarından aktarıldı" }) : null].filter(Boolean)));
+    $("mcpAd").value = sv ? sv.ad : ""; $("mcpUrl").value = sv ? sv.url : "";
+    $("mcpTasima").value = sv ? sv.tasima : "http"; $("mcpKimlik").value = sv ? sv.kimlik : "bearer";
+    $("mcpAnahtarBasligi").value = (sv && sv.anahtar_basligi) || "";
+    $("mcpGizli").value = ""; $("mcpGizliSil").checked = false;
+    $("mcpGizli").placeholder = sv && sv.gizli_maskeli ? "Kayıtlı: " + sv.gizli_maskeli + " (değiştirmek için yazın)" : "Token ya da anahtar";
+    goster($("mcpGizliSilKap"), !!(sv && sv.gizli_maskeli));
+    $("mcpBasliklar").replaceChildren(...Object.entries((sv && sv.basliklar_maskeli) || {}).map(([k, v]) => baslikSatiri(k, v)));
+    $("mcpSira").value = sv ? sv.sira : 10 + mcpler.length * 10; $("mcpAktif").checked = sv ? sv.aktif : true;
+    kimlikAlanlari();
+    for (const e of $("mcpForm").querySelectorAll("input, select")) e.disabled = !duzenler;
+    goster($("mcpSaltOkunur"), !duzenler);
+    for (const id of ["mcpKaydet", "mcpBaslikEkle"]) goster($(id), duzenler);
+    goster($("mcpSenkron"), duzenler && !yeni); goster($("mcpSil"), duzenler && !yeni);
+    $("mcpKaydet").textContent = yeni ? "Ekle ve bağlan" : "Kaydet";
+    // Durum: hata ve araç listesi değişikliği
+    const durum = [];
+    if (sv && sv.hata) durum.push(el("div", { class: "hata-serit", text: "Son bağlantı denemesi başarısız: " + sv.hata }));
+    if (sv && sv.degisiklik) {
+      const d = sv.degisiklik, parca = [];
+      if (d.yeni.length) parca.push(d.yeni.length + " yeni araç (" + d.yeni.join(", ") + ")");
+      if (d.silinen.length) parca.push(d.silinen.length + " araç silindi (" + d.silinen.join(", ") + ")");
+      const gordum = el("button", { type: "button", class: "ikincil", text: "Gördüm" });
+      gordum.addEventListener("click", async () => { try { await api("/api/v1/mcp-sunuculari/" + sv.id + "/degisiklik-goruldu", { method: "POST" }); await mcpYenile(sv.id); } catch (err) { hataYaz($("mcpHata"), err.message); } });
+      durum.push(el("div", { class: "uyari-serit" }, el("span", { text: "⚠️ Sunucunun araç listesi değişti: " + parca.join("; ") + ". Yeni araçlar varsayılan olarak açıktır; gözden geçirin." }), duzenler ? gordum : null));
+    }
+    if (sv && sv.kullanan_agentlar.length) durum.push(el("div", { class: "yardim", text: "Bu sunucuyu kullanan agent'lar: " + sv.kullanan_agentlar.join(", ") }));
+    $("mcpDurum").replaceChildren(...durum);
+    aracListesiCiz(sv);
+  }
+
+  const ETIKET_ADI = { okuma: "Okuma", yazma: "Değişiklik yapar" };
+  function aracListesiCiz(sv) {
+    const kutu = $("mcpAraclar"), duzenler = yonetici();
+    $("mcpAracSayisi").textContent = sv ? sv.acik_arac_sayisi + "/" + sv.arac_sayisi + " açık" : "";
+    if (!sv) { kutu.replaceChildren(el("div", { class: "bos", text: "Sunucuyu ekleyince araçları burada görüp ayarlayabilirsiniz." })); return; }
+    if (!sv.araclar.length) { kutu.replaceChildren(el("div", { class: "bos", text: sv.durum === "hata" ? "Bağlanılamadığı için araç listesi alınamadı." : "Bu sunucuda araç yok." })); return; }
+    kutu.replaceChildren(...sv.araclar.map((t) => {
+      const ay = { acik: true, aciklama: null, onay: false, timeout_sn: 20, dolgu: null, etiket: null, ...(t.ayar || {}) };
+      const satir = el("div", { class: "arac-satir" });
+      const ac = el("input", { type: "checkbox", disabled: duzenler ? null : "disabled", "aria-label": t.ad + " açık" }); ac.checked = ay.acik;
+      const ayrintiBtn = el("button", { type: "button", class: "ikincil", text: "Ayarlar ve test" });
+      const ozet = el("div", { class: "arac-ozet" + (ay.acik ? "" : " kapali") }, ac,
+        el("div", {}, el("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap" }, el("span", { class: "ad", text: t.ad }),
+          el("span", { class: "rozet etiket-" + t.etiket, text: ETIKET_ADI[t.etiket] }),
+          ay.onay ? el("span", { class: "rozet r-acc", text: "Sözlü onay" }) : t.sunucu_onayliyor ? el("span", { class: "rozet r-acc", text: "Onayı sunucu istiyor" }) : null,
+          ay.aciklama ? el("span", { class: "rozet", text: "Açıklama ezildi" }) : null),
+          el("div", { class: "acik", text: ay.aciklama || t.aciklama })), ayrintiBtn);
+      const ayrinti = el("div", { class: "arac-ayrinti gizli" });
+      satir.append(ozet, ayrinti);
+      const kaydet = async (degisiklik, bilgi) => {
+        Object.assign(ay, degisiklik);
+        try {
+          const y = await api("/api/v1/mcp-sunuculari/" + sv.id + "/araclar/" + encodeURIComponent(t.ad), { method: "PUT", body: JSON.stringify(ay) });
+          mcpSecili = y; if (bilgi) hataYaz($("mcpBilgi"), bilgi);
+          aracListesiCiz(y); mcpler = await api("/api/v1/mcp-sunuculari"); mcpListesiCiz(y.id);
+        } catch (err) { hataYaz($("mcpHata"), err.message); }
+      };
+      ac.addEventListener("change", () => kaydet({ acik: ac.checked }, t.ad + (ac.checked ? " açıldı." : " kapatıldı; hiçbir agent bu aracı kullanamaz.")));
+      ayrintiBtn.addEventListener("click", () => { if (!ayrinti.childElementCount) aracAyrintisi(sv, t, ay, ayrinti, kaydet); goster(ayrinti, ayrinti.classList.contains("gizli")); });
+      return satir;
+    }));
+  }
+
+  function aracAyrintisi(sv, t, ay, kutu, kaydet) {
+    const duzenler = yonetici(), dis = duzenler ? null : "disabled";
+    const aciklama = el("textarea", { disabled: dis, maxlength: "2000", placeholder: "Boş: sunucunun açıklaması kullanılır. Sesli kullanım için kısa ve net yazın." }); aciklama.value = ay.aciklama || "";
+    const etiket = el("select", { disabled: dis }, el("option", { value: "", text: t.etiket_tahmini ? "Otomatik (" + ETIKET_ADI[t.etiket] + ")" : "Otomatik (tahmin)" }), el("option", { value: "okuma", text: "Okuma" }), el("option", { value: "yazma", text: "Değişiklik yapar" }));
+    etiket.value = ay.etiket || "";
+    const onay = el("input", { type: "checkbox", disabled: dis || (t.sunucu_onayliyor ? "disabled" : null) }); onay.checked = ay.onay;
+    const sure = el("input", { type: "number", min: "2", max: "120", step: "1", disabled: dis }); sure.value = ay.timeout_sn;
+    const dolgu = el("input", { maxlength: "200", disabled: dis, placeholder: "ör. Bir saniye, kontrol ediyorum." }); dolgu.value = ay.dolgu || "";
+    const kaydetBtn = el("button", { type: "button", class: "birincil", text: "Ayarları kaydet" });
+    kaydetBtn.addEventListener("click", () => kaydet({ aciklama: aciklama.value.trim() || null, etiket: etiket.value || null, onay: onay.checked, timeout_sn: Number(sure.value) || 20, dolgu: dolgu.value.trim() || null }, t.ad + " ayarları kaydedildi; sonraki görüşmelerde geçerli."));
+    const parametreler = t.parametreler || {}, zorunlu = new Set(t.zorunlu || []);
+    kutu.append(
+      el("div", {}, el("label", { text: "Sunucunun açıklaması" }), el("pre", { text: t.aciklama || "(açıklama yok)" })),
+      el("div", {}, el("label", { text: "Açıklamayı ezme (agent'a bu gösterilir)" }), aciklama),
+      el("div", { class: "uc" },
+        el("div", {}, el("label", { text: "Etiket" }), etiket),
+        el("div", {}, el("label", { text: "Zaman aşımı (saniye)" }), sure),
+        el("div", {}, el("label", { text: "Uzun sürerse söylenecek cümle" }), dolgu)),
+      el("label", { class: "onay", style: "margin:0" }, onay, t.sunucu_onayliyor ? "Sözlü onay: sunucu bu aracı zaten onaylı çalıştırıyor (onaylandi parametresi)" : "Çalıştırmadan önce kullanıcıdan sözlü onay iste"));
+    if (duzenler) kutu.append(el("div", {}, kaydetBtn));
+    // Test
+    const alanlar = {};
+    const testKutu = el("div", { class: "uc" });
+    for (const [ad, sema] of Object.entries(parametreler)) {
+      if (ad === "onaylandi") continue;
+      let giris;
+      if (sema.enum) giris = el("select", {}, el("option", { value: "", text: "—" }), ...sema.enum.map((v) => el("option", { value: v, text: v })));
+      else if (sema.type === "boolean") giris = el("select", {}, el("option", { value: "", text: "—" }), el("option", { value: "true", text: "true" }), el("option", { value: "false", text: "false" }));
+      else if (sema.type === "object" || sema.type === "array") giris = el("textarea", { placeholder: "JSON" });
+      else giris = el("input", { type: sema.type === "integer" || sema.type === "number" ? "number" : "text", placeholder: sema.default != null ? "varsayılan: " + sema.default : "" });
+      alanlar[ad] = [giris, sema];
+      testKutu.append(el("div", { title: sema.description || "" }, el("label", { text: ad + (zorunlu.has(ad) ? " *" : "") + (sema.description ? " — " + sema.description.slice(0, 70) : "") }), giris));
+    }
+    const calistir = el("button", { type: "button", class: "ikincil", text: "▶ Test et" });
+    const sonuc = el("pre", { class: "gizli" });
+    calistir.addEventListener("click", async () => {
+      const parametre = {};
+      try {
+        for (const [ad, [giris, sema]] of Object.entries(alanlar)) {
+          const v = giris.value.trim(); if (v === "") continue;
+          parametre[ad] = sema.type === "integer" ? parseInt(v, 10) : sema.type === "number" ? Number(v) : sema.type === "boolean" ? v === "true" : sema.type === "object" || sema.type === "array" ? JSON.parse(v) : v;
+        }
+      } catch { sonuc.textContent = "Parametre JSON olarak okunamadı."; goster(sonuc, true); return; }
+      const yazma = (etiket.value || t.etiket) === "yazma";
+      if (yazma && !confirm(t.ad + " değişiklik yapan bir araç. Test GERÇEKTEN çalıştırır (ör. nöbet devri, arıza açma). Devam edilsin mi?")) return;
+      if (yazma && "onaylandi" in parametreler) parametre.onaylandi = confirm("Sunucunun onay adımı atlansın mı (onaylandi=true)? İptal derseniz yalnızca 'ONAY GEREKİYOR' cevabını görürsünüz.");
+      calistir.disabled = true; sonuc.textContent = "Çalışıyor…"; goster(sonuc, true);
+      try {
+        const r = await api("/api/v1/mcp-sunuculari/" + sv.id + "/araclar/" + encodeURIComponent(t.ad) + "/test", { method: "POST", body: JSON.stringify({ parametreler: parametre }) });
+        sonuc.textContent = (r.basarili ? "✅ " : "❌ ") + r.sure_ms + " ms\n\n" + r.sonuc;
+      } catch (err) { sonuc.textContent = "❌ " + err.message; }
+      finally { calistir.disabled = false; }
+    });
+    if (duzenler) kutu.append(el("div", {}, el("label", { text: "Aracı dene" + (Object.keys(alanlar).length ? " (parametreler)" : " (parametresiz)") }), testKutu, el("div", { style: "margin-top:8px" }, calistir), sonuc));
+  }
+
+  function mcpGirdisi() {
+    const basliklar = {};
+    for (const satir of $("mcpBasliklar").children) {
+      const [ad, deger] = satir.querySelectorAll("input");
+      if (ad.value.trim()) basliklar[ad.value.trim()] = deger.value;
+    }
+    return {
+      ad: $("mcpAd").value.trim(), url: $("mcpUrl").value.trim(), tasima: $("mcpTasima").value, kimlik: $("mcpKimlik").value,
+      anahtar_basligi: $("mcpAnahtarBasligi").value.trim() || null, gizli: $("mcpGizli").value || null, gizli_sil: $("mcpGizliSil").checked,
+      basliklar, aktif: $("mcpAktif").checked, sira: Number($("mcpSira").value) || 0,
+    };
+  }
+  $("mcpYeni").addEventListener("click", () => {
+    if (!yonetici()) return hataYaz($("mcpHata"), "MCP sunucusunu yalnızca yöneticiler ekleyebilir.");
+    hataYaz($("mcpHata"), ""); hataYaz($("mcpBilgi"), ""); mcpListesiCiz(null); mcpFormu(null); $("mcpAd").focus();
+  });
+  $("mcpForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); hataYaz($("mcpHata"), ""); hataYaz($("mcpBilgi"), "");
+    const yeni = !mcpSecili, btn = $("mcpKaydet"); btn.disabled = true; btn.textContent = yeni ? "Bağlanılıyor…" : "Kaydediliyor…";
+    try {
+      const sv = yeni
+        ? await api("/api/v1/mcp-sunuculari", { method: "POST", body: JSON.stringify(mcpGirdisi()) })
+        : await api("/api/v1/mcp-sunuculari/" + mcpSecili.id, { method: "PUT", body: JSON.stringify(mcpGirdisi()) });
+      await mcpYenile(sv.id);
+      hataYaz($("mcpBilgi"), sv.durum === "bagli" ? "Kaydedildi; bağlantı başarılı, " + sv.arac_sayisi + " araç bulundu." : "Kaydedildi" + (sv.durum === "hata" ? " ama bağlanılamadı (ayrıntı aşağıda)." : "."));
+    } catch (err) { hataYaz($("mcpHata"), err.message); }
+    finally { btn.disabled = false; btn.textContent = mcpSecili ? "Kaydet" : "Ekle ve bağlan"; }
+  });
+  $("mcpSenkron").addEventListener("click", async () => {
+    if (!mcpSecili) return;
+    const btn = $("mcpSenkron"); btn.disabled = true; hataYaz($("mcpHata"), ""); hataYaz($("mcpBilgi"), "");
+    try {
+      const sv = await api("/api/v1/mcp-sunuculari/" + mcpSecili.id + "/senkron", { method: "POST" });
+      await mcpYenile(sv.id);
+      hataYaz(sv.durum === "bagli" ? $("mcpBilgi") : $("mcpHata"), sv.durum === "bagli" ? "Bağlantı başarılı: " + sv.arac_sayisi + " araç." : "Bağlanılamadı: " + (sv.hata || ""));
+    } catch (err) { hataYaz($("mcpHata"), err.message); }
+    finally { btn.disabled = false; }
+  });
+  $("mcpSil").addEventListener("click", async () => {
+    if (!mcpSecili || !confirm(mcpSecili.ad + " silinsin mi? Bu sunucunun araçları hiçbir agent'ta kullanılamaz.")) return;
+    try { await api("/api/v1/mcp-sunuculari/" + mcpSecili.id, { method: "DELETE" }); mcpSecili = null; await mcpYenile(); }
+    catch (err) { hataYaz($("mcpHata"), err.message); }
+  });
 
   // ------------------------------------------------ kullanıcılar (yönetici)
   async function kullanicilariYenile() {

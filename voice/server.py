@@ -40,6 +40,7 @@ from twilio.rest import Client as TwilioClient
 from twilio.twiml.voice_response import Connect, Dial, VoiceResponse
 
 import agentler
+import mcp_yonetimi
 from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
 from analiz import webhooka_gonder
 from bot import anahtarlari_kontrol_et, ayar, run_bot
@@ -82,12 +83,22 @@ async def yasam(app: FastAPI):
         if sonuc.rowcount:
             logger.warning("{} yarım kalmış arama 'kesildi' olarak kapatıldı", sonuc.rowcount)
         await varsayilani_hazirla(s)
+        try:
+            await mcp_yonetimi.ortamdan_icere_aktar(s)
+        except Exception as e:  # MCP içe aktarma sunucunun açılmasını engellemesin
+            logger.error("MCP sunucuları içe aktarılamadı: {}", e)
     yield
+
+
+async def gorusme_agenti(s: AsyncSession, agent: dict[str, Any]) -> dict[str, Any]:
+    """Agent anlık görüntüsüne bu görüşmede kullanılacak MCP sunucularını ekler (yalnızca bellekte)."""
+    return {**agent, "_mcp": await mcp_yonetimi.calisma_sunuculari(s, agent)}
 
 
 app = FastAPI(title="SERA", docs_url=None, redoc_url=None, openapi_url=None, lifespan=yasam)
 app.include_router(kimlik_yonlendirici)
 app.include_router(agentler.yonlendirici)
+app.include_router(mcp_yonetimi.yonlendirici)
 
 
 def maskele(telefon: str) -> str:
@@ -284,7 +295,7 @@ async def arama_baslat(
         raise HTTPException(status_code=422, detail="Telefon E.164 biçiminde olmalı (ör. +905321234567)")
     if not (genel_adres() and ayar("TWILIO_NUMARA")):
         raise HTTPException(status_code=503, detail="SERA_PUBLIC_URL / TWILIO_NUMARA ayarlı değil")
-    agent = await agent_sec(s, istek.agent_id)
+    agent = await gorusme_agenti(s, await agent_sec(s, istek.agent_id))
 
     a = Arama(
         kaynak=k.kaynak,
@@ -398,7 +409,7 @@ async def kriz_daveti(
     if url and not (url.startswith("https://") or (yerel and not genel_adres().startswith("https"))):
         raise HTTPException(status_code=422, detail="geri_bildirim_url https olmalı")
     kriz = istek.kriz.model_dump()
-    agent = await agent_sec(s, istek.agent_id)
+    agent = await gorusme_agenti(s, await agent_sec(s, istek.agent_id))
     a = Arama(
         kaynak=k.kaynak,
         agent_id=agent["id"],
@@ -556,7 +567,7 @@ async def web_gorusme_baslat(
     """Panelden, tarayıcının mikrofonu ve hoparlörüyle SERA görüşmesi (telefonsuz)."""
     if not k.kullanici:
         raise HTTPException(status_code=403, detail="Web görüşmesi yalnızca panel kullanıcılarına açık")
-    agent = await agent_sec(s, istek.agent_id)
+    agent = await gorusme_agenti(s, await agent_sec(s, istek.agent_id))
     a = Arama(
         kaynak="web",
         agent_id=agent["id"],
@@ -675,8 +686,9 @@ async def test_gorusmesi(
         agent = anlik_goruntu(kayitli)
     else:
         agent = await agent_sec(s, None)
+    agent = await gorusme_agenti(s, agent)
     if not istek.araclar:
-        agent = {**agent, "mcp_ops": False, "mcp_purpleline": False}
+        agent = {**agent, "mcp_ops": False, "mcp_purpleline": False, "mcp": [], "_mcp": []}
     kriz = TEST_KRIZI if istek.senaryo == "kriz" else None
     a = Arama(
         kaynak="test",

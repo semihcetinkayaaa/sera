@@ -128,6 +128,16 @@ async def araclari_baglan(agent: dict | None = None) -> ToolsSchema | None:
       anahtarın izni varsa nöbet devretme, arıza açma, kriz hattına çağırma.
     Aynı adlı araç iki sunucuda varsa Purpleline'ınki kullanılır (nöbetin asıl kaynağı)."""
     agent = agent or {}
+    izinli = set(agent["araclar"]) if agent.get("araclar") is not None else None  # None: hepsi
+    if "_mcp" in agent:  # panelde tanımlı MCP sunucuları (sunucu görüşme başında çözer)
+        from mcp_yonetimi import gorusme_araclari
+
+        semalar = await gorusme_araclari(agent["_mcp"], izinli)
+        if not semalar:
+            logger.warning("Bu agent için kullanılabilir MCP aracı yok: araçsız konuşulacak")
+            return None
+        return ToolsSchema(standard_tools=semalar)
+    # Panel kaydı yoksa (yerel geliştirme): ortam değişkenlerindeki sunucular
     sunucular = [
         ("ops", ayar("MCP_URL"), ayar("MCP_TOKEN"), agent.get("mcp_ops", True)),
         (
@@ -137,7 +147,6 @@ async def araclari_baglan(agent: dict | None = None) -> ToolsSchema | None:
             agent.get("mcp_purpleline", True),
         ),
     ]
-    izinli = set(agent["araclar"]) if agent.get("araclar") is not None else None  # None: hepsi
     birlesik: dict[str, Any] = {}
     for ad, url, token, acik in sunucular:
         if url and token and acik:

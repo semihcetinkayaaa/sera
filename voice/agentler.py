@@ -7,7 +7,6 @@
 """
 
 import os
-import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db import Agent, AgentSurumu, oturum_al, simdi, utc
+from db import Agent, AgentSurumu, McpSunucusu, oturum_al, simdi, utc
 from guardlar import AKSIYON_ADLARI, GUARD_TURLERI, GuardAyari, varsayilan_guardlar
 from kimlik import Kimlik, kimlik, yonetici
 from maliyet import CLAUDE_FIYATLARI
@@ -88,6 +87,7 @@ ALANLAR = (
     "araclar",
     "llm",
     "guardlar",
+    "mcp",
 )
 
 
@@ -114,6 +114,7 @@ def kod_varsayilani() -> dict[str, Any]:
         "araclar": None,
         "llm": None,
         "guardlar": None,
+        "mcp": None,
     }
 
 
@@ -172,6 +173,9 @@ class AgentGirdi(BaseModel):
     mcp_purpleline: bool = True
     araclar: list[str] | None = Field(default=None, max_length=100)
     llm: LlmAyari | None = None
+    mcp: list[int] | None = Field(
+        default=None, max_length=50, description="MCP sunucu kimlikleri; None: hepsi"
+    )
     guardlar: list[GuardAyari] | None = Field(default=None, max_length=20)
     not_: str | None = Field(default=None, alias="not", max_length=300)
 
@@ -278,25 +282,36 @@ async def secenekler(k: Kimlik = Depends(kimlik)) -> dict[str, Any]:
     }
 
 
-_ARAC_ONBELLEK: dict[str, Any] = {"zaman": 0.0, "veri": None}
-
-
 @yonlendirici.get("/agent-araclari")
-async def araclar(k: Kimlik = Depends(kimlik)) -> dict[str, list[dict[str, str]]]:
-    """MCP sunucularındaki araçlar (agent'a izin verirken seçmek için). 5 dakika önbelleklenir."""
-    from bot import _mcp_araclari, ayar  # döngüsel içe aktarmayı önlemek için burada
+async def araclar(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)) -> list[dict[str, Any]]:
+    """MCP sunucuları ve son senkronda gelen araçları (agent'a izin verirken seçmek için)."""
+    from mcp_yonetimi import tahmini_etiket
 
-    if _ARAC_ONBELLEK["veri"] and time.time() - _ARAC_ONBELLEK["zaman"] < 300:
-        return _ARAC_ONBELLEK["veri"]
-    veri: dict[str, list[dict[str, str]]] = {}
-    for ad, url, token in (
-        ("ops", ayar("MCP_URL"), ayar("MCP_TOKEN")),
-        ("purpleline", ayar("PURPLELINE_MCP_URL"), ayar("PURPLELINE_MCP_TOKEN")),
-    ):
-        liste = await _mcp_araclari(ad, url, token) if url and token else []
-        veri[ad] = [{"ad": a.name, "aciklama": (a.description or "").split("\n")[0][:200]} for a in liste]
-    _ARAC_ONBELLEK.update(zaman=time.time(), veri=veri)
-    return veri
+    sonuc = []
+    for sv in await s.scalars(select(McpSunucusu).order_by(McpSunucusu.sira, McpSunucusu.id)):
+        ayarlar = sv.arac_ayarlari or {}
+        araclar_ = []
+        for a in sv.araclar or []:
+            ayar = ayarlar.get(a["ad"]) or {}
+            if ayar.get("acik", True):
+                araclar_.append(
+                    {
+                        "ad": a["ad"],
+                        "aciklama": (a.get("aciklama") or "").split("\n")[0][:200],
+                        "etiket": ayar.get("etiket") or tahmini_etiket(a["ad"], a.get("parametreler")),
+                    }
+                )
+        sonuc.append(
+            {
+                "id": sv.id,
+                "ad": sv.ad,
+                "aktif": sv.aktif,
+                "anahtar": sv.anahtar,
+                "durum": sv.durum,
+                "araclar": araclar_,
+            }
+        )
+    return sonuc
 
 
 @yonlendirici.get("/agentlar")

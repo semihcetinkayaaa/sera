@@ -86,6 +86,9 @@ class Agent(Taban):
     mcp_purpleline: Mapped[bool] = mapped_column(Boolean, default=True)
     araclar: Mapped[list[Any] | None] = mapped_column(default=None)  # izinli araç adları; None = hepsi
     llm: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # yedek model, efor, azami token
+    mcp: Mapped[list[Any] | None] = mapped_column(
+        default=None
+    )  # kullanılan MCP sunucu kimlikleri; None = hepsi
     guardlar: Mapped[list[Any] | None] = mapped_column(default=None)  # None = varsayılan guardlar
     varsayilan: Mapped[bool] = mapped_column(Boolean, default=False)
     aktif: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -95,6 +98,32 @@ class Agent(Taban):
     guncelleyen_id: Mapped[int | None] = mapped_column(ForeignKey("kullanicilar.id", ondelete="SET NULL"))
 
     guncelleyen: Mapped[Kullanici | None] = relationship(lazy="joined")
+
+
+class McpSunucusu(Taban):
+    """Agent'ların araç aldığı MCP sunucusu. Gizli değerler (token, başlıklar) şifreli saklanır."""
+
+    __tablename__ = "mcp_sunuculari"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ad: Mapped[str] = mapped_column(String(80), unique=True)
+    url: Mapped[str] = mapped_column(String(500))
+    tasima: Mapped[str] = mapped_column(String(10), default="http")  # http (Streamable HTTP) | sse
+    kimlik: Mapped[str] = mapped_column(String(10), default="bearer")  # yok | bearer | anahtar
+    anahtar_basligi: Mapped[str | None] = mapped_column(String(80), default=None)  # API anahtarı başlığı
+    gizli: Mapped[str | None] = mapped_column(Text, default=None)  # şifreli token / API anahtarı
+    basliklar: Mapped[str | None] = mapped_column(Text, default=None)  # şifreli JSON: özel başlıklar
+    aktif: Mapped[bool] = mapped_column(Boolean, default=True)
+    sira: Mapped[int] = mapped_column(Integer, default=10)  # aynı adlı araçta sonraki kazanır
+    anahtar: Mapped[str | None] = mapped_column(String(20), default=None)  # ortamdan gelen: ops | purpleline
+    araclar: Mapped[list[Any] | None] = mapped_column(default=None)  # son senkronda gelen araçlar
+    arac_ayarlari: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # araç adı → ayarlar
+    degisiklik: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # son senkronda yeni/silinen
+    durum: Mapped[str] = mapped_column(String(12), default="bilinmiyor")  # bagli | hata | bilinmiyor
+    hata: Mapped[str | None] = mapped_column(String(500), default=None)
+    son_senkron: Mapped[datetime | None] = mapped_column(default=None)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleme: Mapped[datetime] = mapped_column(default=simdi)
 
 
 class AgentSurumu(Taban):
