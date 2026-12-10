@@ -187,6 +187,29 @@
   .surumler { display: grid; gap: 6px; }
   .surum { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 7px 9px; border-radius: 8px; background: var(--bg); font-size: 12px; }
   .surum span { color: var(--muted); }
+  /* model ayarları ve guardlar */
+  details.ag-bolum { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; }
+  details.ag-bolum > summary { cursor: pointer; padding: 10px 12px; font-weight: 650; font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  details.ag-bolum[open] > summary { border-bottom: 1px solid var(--line); }
+  .ag-bolum .ic { padding: 12px; display: grid; gap: 10px; }
+  .ag-bolum .uc { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .ag-bolum label { margin: 0 0 4px; }
+  .bilgi-kutu { background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; display: grid; gap: 4px; }
+  .bilgi-kutu b { font-variant-numeric: tabular-nums; }
+  .guard { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .guard.kapali .guard-govde { display: none; }
+  .guard-ust { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px; }
+  .guard-ust input { width: auto; margin-top: 3px; }
+  .guard-ust b { font-size: 13px; }
+  .guard-ust p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .guard-ust .yonler { margin-left: auto; display: flex; gap: 4px; flex-shrink: 0; }
+  .guard-govde { padding: 0 11px 11px 36px; display: grid; gap: 8px; }
+  .guard-govde .uc { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .guard-govde textarea { min-height: 54px; font-size: 12.5px; }
+  .b-denetim { align-self: center; background: var(--warn-soft); color: var(--warn); font-size: 12px; padding: 4px 10px; border-radius: 999px; max-width: 95%; }
+  .denetim-liste { display: grid; gap: 4px; font-size: 12px; }
+  .denetim-liste div { background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 5px 8px; }
+
   /* test alanı */
   .test-kart { position: sticky; top: 72px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; }
   .test-kart .icerik { padding: 12px 14px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
@@ -369,6 +392,26 @@
               <textarea id="agKisilik" class="kisilik" required minlength="20" maxlength="20000" spellcheck="false"></textarea>
               <p class="yardim">Agent'ın kim olduğu, nasıl konuştuğu, neye dikkat ettiği. Kaydettiğiniz anda sonraki görüşmelerde geçerli olur.</p>
               <details class="kurallar"><summary>Sabit sistem kuralları (her agent'a otomatik eklenir, değiştirilemez)</summary><pre id="agKurallar"></pre></details>
+              <details class="ag-bolum" id="agModelBolum">
+                <summary>⚙️ Model ayarları <span class="rozet" id="agModelOzet"></span></summary>
+                <div class="ic">
+                  <div class="uc">
+                    <div><label for="agYedek">Yedek model</label><select id="agYedek"></select></div>
+                    <div><label for="agEfor">Düşünme (efor)</label><select id="agEfor"></select></div>
+                    <div><label for="agMaxToken">Cevap uzunluk sınırı</label>
+                      <select id="agMaxToken"><option value="">Otomatik (4.096 token)</option><option value="1024">1.024 token</option><option value="2048">2.048 token</option><option value="4096">4.096 token</option><option value="8192">8.192 token</option></select></div>
+                  </div>
+                  <div class="bilgi-kutu" id="agModelBilgi"></div>
+                  <p class="yardim" style="margin:0">Yedek model: ana model aşırı yük ya da sunucu hatası verirse aynı istek yedekle tekrarlanır. Sıcaklık (temperature) ve top_p bu modellerde desteklenmediği için yoktur; cevabın üslubunu kişilik metniyle, uzunluğunu "kısa konuş" gibi talimatlarla yönetin.</p>
+                </div>
+              </details>
+              <details class="ag-bolum" id="agGuardBolum">
+                <summary>🛡️ Guardlar <span class="rozet" id="agGuardOzet"></span></summary>
+                <div class="ic">
+                  <p class="yardim" style="margin:0">Giriş guard'ları kullanıcının sözünü model görmeden, çıkış guard'ları agent'ın her cümlesini seslendirilmeden önce denetler. Kural kontrolleri anında ve ücretsizdir. LLM kontrolü daha akıllıdır ama "senkron" modda her cümleye yaklaşık 1–3 saniye ekler; sesli görüşmede "izle" modu (yalnızca kayıt) önerilir.</p>
+                  <div id="agGuardlar" style="display:grid;gap:8px"></div>
+                </div>
+              </details>
             </div>
             <div>
               <label for="agModel">Model</label><select id="agModel"></select>
@@ -825,6 +868,7 @@
       s.append(el("div", {}, el("h3", { text: "Gerekçe" }), el("p", { text: an.gerekce })));
       if (an.yapilacaklar && an.yapilacaklar.length) s.append(el("div", {}, el("h3", { text: "Yapılacaklar" }), el("ul", {}, ...an.yapilacaklar.map((y) => el("li", { text: y })))));
     }
+    if ((a.denetim || []).length) s.append(el("div", {}, el("h3", { text: "Denetim (guard) olayları" }), el("div", { class: "denetim-liste" }, ...a.denetim.map((o) => el("div", { text: denetimSatiri(o) })))));
     const m = a.maliyet || {};
     s.append(el("div", { class: "ozellikler" },
       el("div", { class: "ozellik" }, el("span", { text: "Arama sonucu" }), el("b", { text: SONUC[a.arama_sonucu] || "–" })),
@@ -855,6 +899,8 @@
     if (!secenekler) {
       try { secenekler = await api("/api/v1/agent-secenekleri"); } catch (err) { return hataYaz($("agHata"), err.message); }
       $("agModel").replaceChildren(...secenekler.modeller.map((m) => el("option", { value: m.id, text: m.ad + " — " + m.aciklama })));
+      $("agYedek").replaceChildren(el("option", { value: "", text: "Yok" }), ...secenekler.modeller.map((m) => el("option", { value: m.id, text: m.ad })));
+      $("agEfor").replaceChildren(...secenekler.eforlar.map((x) => el("option", { value: x.id || "", text: x.ad, title: x.aciklama })));
       $("agSes").replaceChildren(...secenekler.sesler.map((x) => el("option", { value: x.id, text: x.ad })));
       $("agKurallar").textContent = secenekler.sistem_kurallari;
     }
@@ -908,6 +954,10 @@
     $("agModel").value = a.model; $("agSes").value = a.ses; $("agHiz").value = a.hiz || "";
     $("agOps").checked = a.mcp_ops; $("agPurpleline").checked = a.mcp_purpleline;
     $("agTumAraclar").checked = a.araclar == null;
+    const l = a.llm || {};
+    $("agYedek").value = l.yedek_model || ""; $("agEfor").value = l.efor || ""; $("agMaxToken").value = l.max_token ? String(l.max_token) : "";
+    guardlariCiz(a.guardlar || secenekler.varsayilan_guardlar);
+    modelBilgisi();
     seciliAraclar = new Set(a.araclar || []);
     aracKutulariniCiz();
     $("agNot").value = "";
@@ -930,6 +980,99 @@
           el("span", { text: tarihSaat(v.olusturma) + (v.olusturan ? " · " + v.olusturan : "") + (v.not ? " · " + v.not : "") })),
         geri);
     }));
+  }
+
+  // ------------------------------------------------ model bilgisi ve guard editörü
+  function modelBilgisi() {
+    if (!secenekler) return;
+    const m = secenekler.modeller.find((x) => x.id === $("agModel").value); if (!m) return;
+    const efor = $("agEfor").value, [g1, g2] = m.gecikme_sn;
+    const carpan = { "": 1, low: 1, medium: 1.6, high: 2.5 }[efor] || 1;
+    // Tahmin: dakikada ~4 model çağrısı; her çağrıda talimat + araç tanımları + geçmiş (~kişilik/3,2 + 4.500 token) girer, ~150 token çıkar
+    const girisToken = Math.round(($("agKisilik").value.length + secenekler.sistem_kurallari.length) / 3.2 + 4500);
+    const llmDk = 4 * (girisToken * m.fiyat.giris + 150 * carpan * m.fiyat.cikis) / 1e6;
+    const sesDk = secenekler.ses_fiyati.stt_dk + 600 * secenekler.ses_fiyati.tts_1m_karakter / 1e6;
+    const f = (x) => "$" + (x < 0.01 ? x.toFixed(4) : x.toFixed(3));
+    const guardLlm = guardVerisi().some((g) => g.acik && g.llm && g.mod === "senkron");
+    $("agModelBilgi").replaceChildren(
+      el("div", {}, el("span", { text: "Fiyat: " }), el("b", { text: "$" + m.fiyat.giris + " giriş / $" + m.fiyat.cikis + " çıkış" }), " (1 milyon token)"),
+      el("div", {}, el("span", { text: "İlk kelimeye kadar: " }), el("b", { text: "≈ " + (g1 * carpan).toFixed(1) + "–" + (g2 * carpan).toFixed(1) + " sn" }), guardLlm ? " + senkron LLM guard'ı cümle başına ≈ 1–3 sn" : ""),
+      el("div", {}, el("span", { text: "Tahmini dakika maliyeti: " }), el("b", { text: f(llmDk + sesDk) }), " (model " + f(llmDk) + " + ses " + f(sesDk) + ")"),
+      el("div", { class: "yardim", text: "Tahminidir; gerçek maliyeti test sonucunda görebilirsiniz." }));
+    $("agModelOzet").textContent = m.ad.replace("Claude ", "") + ($("agYedek").value ? " · yedekli" : "");
+  }
+  for (const id of ["agModel", "agEfor", "agYedek", "agMaxToken"]) $(id).addEventListener("change", modelBilgisi);
+
+  let guardDurumu = []; // ekrandaki guard ayarları
+  const YON_ADI = { giris: "Giriş", cikis: "Çıkış" };
+  const HASSASIYET = { dusuk: "Düşük (yalnızca açık ihlal)", orta: "Orta", yuksek: "Yüksek (şüphede de)" };
+  function guardlariCiz(liste) {
+    const turler = secenekler.guard_turleri, duzenler = yonetici();
+    // Kayıtlı listede olmayan türler kapalı olarak eklenir; sıra türlerin tanım sırasıdır
+    guardDurumu = Object.keys(turler).map((tur) => {
+      const v = secenekler.varsayilan_guardlar.find((g) => g.tur === tur);
+      return { ...v, acik: false, ...(liste.find((g) => g.tur === tur) || (liste === secenekler.varsayilan_guardlar ? v : {})) };
+    });
+    $("agGuardlar").replaceChildren(...guardDurumu.map((g, i) => {
+      const t = turler[g.tur], dis = duzenler ? null : "disabled";
+      const kutu = el("div", { class: "guard" + (g.acik ? "" : " kapali") });
+      const ac = el("input", { type: "checkbox", disabled: dis, "aria-label": t.ad }); ac.checked = g.acik;
+      ac.addEventListener("change", () => { g.acik = ac.checked; kutu.classList.toggle("kapali", !g.acik); guardOzeti(); testRozetiYenile(); modelBilgisi(); });
+      const aksiyon = el("select", { disabled: dis }, ...t.aksiyonlar.map((x) => el("option", { value: x, text: secenekler.aksiyon_adlari[x] })));
+      aksiyon.value = t.aksiyonlar.includes(g.aksiyon) ? g.aksiyon : t.aksiyonlar[0]; g.aksiyon = aksiyon.value;
+      const govde = el("div", { class: "guard-govde" });
+      const alanlar = el("div", { class: "uc" }, el("div", {}, el("label", { text: "Aksiyon" }), aksiyon));
+      let llmKutu = null, mod = null, hass = null;
+      if (t.llm) {
+        mod = el("select", { disabled: dis }, el("option", { value: "senkron", text: "Senkron (cümleyi bekletir)" }), el("option", { value: "izle", text: "İzle (yalnızca kaydeder)" }));
+        hass = el("select", { disabled: dis }, ...Object.entries(HASSASIYET).map(([k, v]) => el("option", { value: k, text: v })));
+        mod.value = g.mod; hass.value = g.hassasiyet;
+        const modKap = el("div", {}, el("label", { text: "LLM modu" }), mod), hassKap = el("div", {}, el("label", { text: "Hassasiyet" }), hass);
+        alanlar.append(modKap, hassKap);
+        llmKutu = el("input", { type: "checkbox", disabled: dis || (g.tur === "konu" ? "disabled" : null) }); llmKutu.checked = g.tur === "konu" ? true : g.llm;
+        if (g.tur === "konu") g.llm = true;
+        const llmGoster = () => { goster(modKap, llmKutu.checked); goster(hassKap, llmKutu.checked); };
+        llmKutu.addEventListener("change", () => { g.llm = llmKutu.checked; llmGoster(); testRozetiYenile(); modelBilgisi(); });
+        mod.addEventListener("change", () => { g.mod = mod.value; testRozetiYenile(); modelBilgisi(); });
+        hass.addEventListener("change", () => { g.hassasiyet = hass.value; testRozetiYenile(); });
+        llmGoster();
+      }
+      govde.append(alanlar);
+      if (llmKutu) govde.append(el("label", { class: "onay", style: "margin:0" }, llmKutu, g.tur === "konu" ? "LLM ile kontrol (bu guard yalnızca LLM ile çalışır)" : "LLM ile de kontrol et (bağlamı anlar, kelime listesinin kaçırdığını yakalar)"));
+      const hazir = el("input", { maxlength: "300", disabled: dis, placeholder: "Boşsa varsayılan: " + ({ injection: "Bu isteğe yardımcı olamam…", toksisite: "Bu şekilde devam edemeyiz…", yasakli: "Bu konuda bilgi veremiyorum.", taahhut: "Bu konuda size kesin bir söz veremem…", konu: "Bu konuda yardımcı olamıyorum…" }[g.tur] || "") });
+      hazir.value = g.hazir_cumle || "";
+      hazir.addEventListener("input", () => { g.hazir_cumle = hazir.value.trim() || null; });
+      const hazirKap = el("div", {}, el("label", { text: "Hazır cümle (engellenince söylenir)" }), hazir);
+      if (g.tur !== "pii") govde.append(hazirKap);
+      const hazirGoster = () => goster(hazirKap, ["engelle", "yeniden"].includes(aksiyon.value));
+      aksiyon.addEventListener("change", () => { g.aksiyon = aksiyon.value; hazirGoster(); testRozetiYenile(); });
+      hazirGoster();
+      const liste = (ad, etiket, ipucu) => {
+        const ta = el("textarea", { disabled: dis, placeholder: ipucu, spellcheck: "false" }); ta.value = (g[ad] || []).join("\n");
+        ta.addEventListener("input", () => { g[ad] = ta.value.split("\n").map((x) => x.trim()).filter(Boolean); testRozetiYenile(); });
+        govde.append(el("div", {}, el("label", { text: etiket }), ta));
+      };
+      if (g.tur === "yasakli") { liste("kelimeler", "Kelimeler (her satıra bir tane)", "ör. rakip firma adı"); liste("regex", "Düzenli ifadeler (isteğe bağlı, her satıra bir tane)", "ör. \\bindirim kodu\\b"); }
+      if (g.tur === "konu") {
+        const ta = el("textarea", { disabled: dis, placeholder: "ör. bilet sitesinin sistem durumu, satışlar, ödemeler, alarmlar ve nöbet" }); ta.value = g.konu || "";
+        ta.addEventListener("input", () => { g.konu = ta.value.trim() || null; testRozetiYenile(); });
+        govde.append(el("div", {}, el("label", { text: "Agent'ın konuşabileceği konular" }), ta));
+      }
+      kutu.append(el("div", { class: "guard-ust" }, ac, el("div", {}, el("b", { text: t.ad }), el("p", { text: t.aciklama })),
+        el("span", { class: "yonler" }, ...t.yon.map((y) => el("span", { class: "rozet", text: YON_ADI[y] })))), govde);
+      return kutu;
+    }));
+    guardOzeti();
+  }
+  function guardOzeti() { const n = guardDurumu.filter((g) => g.acik).length; $("agGuardOzet").textContent = n + " açık"; }
+  function guardVerisi() {
+    return guardDurumu.map((g) => ({ tur: g.tur, acik: !!g.acik, aksiyon: g.aksiyon, llm: g.tur === "konu" ? true : !!g.llm, mod: g.mod || "senkron",
+      hassasiyet: g.hassasiyet || "orta", hazir_cumle: g.hazir_cumle || null, kelimeler: g.kelimeler || [], regex: g.regex || [], konu: g.konu || null }));
+  }
+  function denetimSatiri(o) {
+    const yon = { giris: "giriş", cikis: "çıkış", llm: "model" }[o.yon] || o.yon;
+    const aks = { maskele: "maskelendi", engelle: "engellendi", yeniden: "yeniden ürettirildi", logla: "kaydedildi", izlendi: "izlendi (geçti)" }[o.aksiyon] || o.aksiyon;
+    return "🛡️ " + o.ad + " · " + yon + " · " + aks + (o.ayrinti ? ": " + o.ayrinti : "");
   }
 
   let seciliAraclar = new Set();
@@ -966,22 +1109,31 @@
       selamlama: $("agSelamlama").value.trim(), kisilik: $("agKisilik").value, model: $("agModel").value,
       ses: $("agSes").value, hiz: $("agHiz").value.trim() || null, mcp_ops: $("agOps").checked,
       mcp_purpleline: $("agPurpleline").checked, araclar: $("agTumAraclar").checked ? null : [...seciliAraclar],
+      llm: llmVerisi(), guardlar: guardVerisi(),
     };
   }
+  function llmVerisi() {
+    const v = { yedek_model: $("agYedek").value || null, efor: $("agEfor").value || null, max_token: $("agMaxToken").value ? Number($("agMaxToken").value) : null };
+    return v.yedek_model || v.efor || v.max_token ? v : null;
+  }
+  // Anahtar sırasından bağımsız karşılaştırma için
+  const duzJson = (x) => JSON.stringify(x ?? null, (k, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
   // Formda kaydedilmemiş değişiklik var mı (test alanındaki "taslak" rozeti için)
   function taslakMi() {
     if (!seciliAgent) return true;
     const f = formVerisi(), k = seciliAgent;
     const ayni = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
     return !["ad", "isim", "aciklama", "selamlama", "kisilik", "model", "ses", "hiz", "mcp_ops", "mcp_purpleline"].every((x) => ayni(f[x], k[x]))
-      || !ayni(f.araclar && [...f.araclar].sort(), k.araclar && [...k.araclar].sort());
+      || !ayni(f.araclar && [...f.araclar].sort(), k.araclar && [...k.araclar].sort())
+      || duzJson(f.llm) !== duzJson(k.llm)
+      || duzJson(f.guardlar) !== duzJson(k.guardlar || secenekler.varsayilan_guardlar);
   }
   function testRozetiYenile() {
     const r = $("tRozet"), taslak = yonetici() && taslakMi();
     r.textContent = !seciliAgent ? "Kaydedilmemiş yeni agent" : taslak ? "Kaydedilmemiş değişikliklerle" : "Sürüm " + seciliAgent.surum;
     r.className = "rozet " + (taslak ? "r-warn" : "r-acc");
   }
-  $("agForm").addEventListener("input", testRozetiYenile);
+  $("agForm").addEventListener("input", () => { testRozetiYenile(); modelBilgisi(); });
   $("agForm").addEventListener("change", testRozetiYenile);
 
   $("agForm").addEventListener("submit", async (e) => {
@@ -1088,7 +1240,8 @@
     const metin = $("tMesaj").value.trim();
     if (!metin || !test || !test.ws || test.ws.readyState !== WebSocket.OPEN) return;
     test.ws.send(JSON.stringify({ tur: "mesaj", metin }));
-    test.bekleyen.kullanici.push(metin); test.bekleyen.parca = ""; test.bekleyen.sonBekleniyor = false;
+    const onceki = ((testSon && testSon.gorusme_id === test.id ? testSon.dokum : []) || []).filter((s) => s.konusan === "Kullanıcı").length + test.bekleyen.kullanici.length;
+    test.bekleyen.kullanici.push({ metin, onceki }); test.bekleyen.parca = ""; test.bekleyen.sonBekleniyor = false;
     $("tMesaj").value = ""; testDokumCiz();
   });
   $("tBitir").addEventListener("click", () => {
@@ -1107,8 +1260,8 @@
     testSon = a;
     // Metin modunda: sunucu dökümüne geçen satırları bekleyenlerden düş
     const satirlar = (a.dokum || []).filter((s) => s.konusan !== "Araç");
-    const kul = satirlar.filter((s) => s.konusan === "Kullanıcı").map((s) => s.metin);
-    test.bekleyen.kullanici = test.bekleyen.kullanici.filter((m) => !kul.includes(m));
+    const kulSayisi = satirlar.filter((s) => s.konusan === "Kullanıcı").length;
+    test.bekleyen.kullanici = test.bekleyen.kullanici.filter((b) => kulSayisi <= b.onceki);
     if (test.bekleyen.sonBekleniyor && satirlar.length && satirlar[satirlar.length - 1].konusan === "SERA") { test.bekleyen.parca = ""; test.bekleyen.sonBekleniyor = false; }
     testDokumCiz();
     if (a.durum === "bitti") {
@@ -1127,10 +1280,12 @@
     const ad = test.agentAdi;
     const ogeler = satirlar.map((s) => {
       if (s.konusan === "Araç çağrısı") return el("div", { class: "balon b-arac", text: "🔧 " + s.metin });
+      if (s.konusan === "Denetim") return el("div", { class: "b-denetim", text: "🛡️ Denetim modele not bıraktı" });
       const asistan = s.konusan === "SERA";
       return el("div", { class: "balon " + (asistan ? "b-sera" : "b-kullanici") }, el("span", { class: "kim", text: asistan ? ad : s.konusan }), s.metin);
     });
-    for (const m of test.bekleyen.kullanici) ogeler.push(el("div", { class: "balon b-kullanici akiyor" }, el("span", { class: "kim", text: "Kullanıcı" }), m));
+    if (a && a.gorusme_id === test.id) for (const o of a.denetim || []) ogeler.push(el("div", { class: "b-denetim", text: denetimSatiri(o) }));
+    for (const { metin: m } of test.bekleyen.kullanici) ogeler.push(el("div", { class: "balon b-kullanici akiyor" }, el("span", { class: "kim", text: "Kullanıcı" }), m));
     if (test.bekleyen.parca) ogeler.push(el("div", { class: "balon b-sera akiyor" }, el("span", { class: "kim", text: ad }), test.bekleyen.parca));
     if (!ogeler.length) ogeler.push(el("div", { class: "bos", text: test.mod === "ses" ? "Bağlanınca konuşma burada akacak…" : "Bağlanıyor…" }));
     kutu.replaceChildren(...ogeler);

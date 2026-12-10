@@ -153,6 +153,7 @@ def gorunum(a: Arama, dokum: bool = False) -> dict[str, Any]:
         "tur": a.tur,
         "katilim": a.katilim,
         "kriz": a.kriz,
+        "denetim": a.denetim if a.denetim is not None else calisma.get("denetim"),
         "agent": (
             {"id": a.agent_id, "ad": a.agent.ad if a.agent else "(silinmiş)", "surum": a.agent_surum}
             if a.agent_id
@@ -198,8 +199,11 @@ async def sonuclandir(gid: str) -> None:
             a.kullanilan_araclar = kayit.get("kullanilan_araclar")
             a.kullanim = kayit.get("kullanim")
             a.dokum = kayit.get("dokum")
+            a.denetim = kayit.get("denetim")
         elif calisma.get("canli"):
             a.dokum = calisma["canli"]
+        if a.denetim is None and calisma.get("denetim"):
+            a.denetim = calisma["denetim"]
         a.maliyet = maliyet
         a.durum = "bitti"
         a.bitis = simdi()
@@ -623,6 +627,7 @@ async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
             webhook=False,
             olay=canli_yaz,
             agent=calisma.get("agent"),
+            denetim_olay=calisma.setdefault("denetim", []).append,
             kriz=a.kriz if a.tur == "kriz" else None,
             kriz_durum=calisma.setdefault("kriz_durum", {}),
         )
@@ -663,7 +668,7 @@ async def test_gorusmesi(
     if istek.taslak:
         if k.kullanici.rol != "yonetici":
             raise HTTPException(status_code=403, detail="Kaydedilmemiş hali yalnızca yöneticiler deneyebilir")
-        taslak = {x: getattr(istek.taslak, x) for x in ALANLAR}
+        taslak = istek.taslak.degerler()
         ayni = kayitli is not None and all(getattr(kayitli, x) == taslak[x] for x in ALANLAR)
         agent = {"id": kayitli.id if kayitli else None, "surum": kayitli.surum if ayni else None, **taslak}
     elif kayitli:
@@ -741,7 +746,7 @@ async def metin_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
             audio_in_enabled=False,
             audio_out_enabled=False,
             add_wav_header=False,
-            serializer=MetinSerializer(gelen=lambda m: canli_yaz("Kullanıcı", m)),
+            serializer=MetinSerializer(),
         ),
     )
     await guncelle(gid, durum="gorusuluyor", arama_sonucu="web", gorusme_baslangic=simdi())
@@ -754,6 +759,7 @@ async def metin_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
             webhook=False,
             olay=canli_yaz,
             agent=calisma.get("agent"),
+            denetim_olay=calisma.setdefault("denetim", []).append,
             kriz=a.kriz if a.tur == "kriz" else None,
             kriz_durum=calisma.setdefault("kriz_durum", {}),
         )
@@ -946,6 +952,7 @@ async def ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
             kriz=a.kriz if a.tur == "kriz" else None,
             kriz_durum=kriz_durum,
             agent=calisma.get("agent"),
+            denetim_olay=calisma.setdefault("denetim", []).append,
         )
     finally:
         await sonuclandir(gid)

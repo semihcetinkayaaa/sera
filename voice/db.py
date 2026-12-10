@@ -85,6 +85,8 @@ class Agent(Taban):
     mcp_ops: Mapped[bool] = mapped_column(Boolean, default=True)
     mcp_purpleline: Mapped[bool] = mapped_column(Boolean, default=True)
     araclar: Mapped[list[Any] | None] = mapped_column(default=None)  # izinli araç adları; None = hepsi
+    llm: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # yedek model, efor, azami token
+    guardlar: Mapped[list[Any] | None] = mapped_column(default=None)  # None = varsayılan guardlar
     varsayilan: Mapped[bool] = mapped_column(Boolean, default=False)
     aktif: Mapped[bool] = mapped_column(Boolean, default=True)
     surum: Mapped[int] = mapped_column(Integer, default=1)
@@ -149,6 +151,7 @@ class Arama(Taban):
     # Görüşmeyi yapan agent ve o anki sürümü
     agent_id: Mapped[int | None] = mapped_column(ForeignKey("agentlar.id", ondelete="SET NULL"), default=None)
     agent_surum: Mapped[int | None] = mapped_column(Integer, default=None)
+    denetim: Mapped[list[Any] | None] = mapped_column(default=None)  # guard olayları
 
     baslatan: Mapped[Kullanici | None] = relationship(lazy="joined")
     agent: Mapped[Agent | None] = relationship(lazy="joined")

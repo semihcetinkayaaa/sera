@@ -8,7 +8,7 @@
 
 import os
 import time
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -16,23 +16,50 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db import Agent, AgentSurumu, oturum_al, simdi, utc
+from guardlar import AKSIYON_ADLARI, GUARD_TURLERI, GuardAyari, varsayilan_guardlar
 from kimlik import Kimlik, kimlik, yonetici
+from maliyet import CLAUDE_FIYATLARI
 from prompts import SELAMLAMA, SISTEM_KURALLARI, VARSAYILAN_ISIM, VARSAYILAN_KISILIK
 
 yonlendirici = APIRouter(prefix="/api/v1")
 
+# gecikme_sn: ilk kelimenin gelmesine kadar yaklaşık süre (en hızlı efor ayarıyla; Haiku SERA'da ölçüldü,
+# diğerleri tahmini). Fiyatlar maliyet.py'den (USD / 1 milyon token).
 MODELLER = [
     {
         "id": "claude-haiku-5-5",
         "ad": "Claude Haiku 5.5",
         "aciklama": "En hızlı ve en ucuz; sesli sohbet için önerilen",
+        "gecikme_sn": [0.6, 1.0],
     },
     {
         "id": "claude-sonnet-5-5",
         "ad": "Claude Sonnet 5.5",
         "aciklama": "Dengeli: daha akıllı, biraz daha yavaş",
+        "gecikme_sn": [1.0, 1.8],
     },
-    {"id": "claude-opus-5-5", "ad": "Claude Opus 5.5", "aciklama": "En akıllı; cevaplar daha geç gelir"},
+    {
+        "id": "claude-opus-5-5",
+        "ad": "Claude Opus 5.5",
+        "aciklama": "En akıllı; cevaplar daha geç gelir",
+        "gecikme_sn": [1.5, 3.0],
+    },
+]
+for _m in MODELLER:
+    _m["fiyat"] = CLAUDE_FIYATLARI[_m["id"]]
+EFORLAR = [
+    {
+        "id": None,
+        "ad": "Otomatik (en hızlı)",
+        "aciklama": "Modelin sesli görüşme için en hızlı ayarı (önerilen)",
+    },
+    {"id": "low", "ad": "Düşük", "aciklama": "Az düşünür, hızlı cevap verir"},
+    {
+        "id": "medium",
+        "ad": "Orta",
+        "aciklama": "Daha dikkatli; araç seçimi ve karmaşık sorularda daha iyi, daha yavaş",
+    },
+    {"id": "high", "ad": "Yüksek", "aciklama": "En dikkatli; sesli görüşmede belirgin bekleme yaratır"},
 ]
 SESLER = [
     {"id": "tr-TR-EmelNeural", "ad": "Emel (Türkçe, kadın)"},
@@ -59,6 +86,8 @@ ALANLAR = (
     "mcp_ops",
     "mcp_purpleline",
     "araclar",
+    "llm",
+    "guardlar",
 )
 
 
@@ -83,6 +112,8 @@ def kod_varsayilani() -> dict[str, Any]:
         "mcp_ops": True,
         "mcp_purpleline": True,
         "araclar": None,
+        "llm": None,
+        "guardlar": None,
     }
 
 
@@ -115,6 +146,19 @@ async def agent_sec(s: AsyncSession, agent_id: int | None) -> dict[str, Any]:
 # ---------------------------------------------------------------- şemalar
 
 
+class LlmAyari(BaseModel):
+    yedek_model: str | None = Field(default=None, description="Ana model hata verirse kullanılacak model")
+    efor: Literal["low", "medium", "high"] | None = None  # None: modelin en hızlı ayarı
+    max_token: int | None = Field(default=None, ge=512, le=8192)
+
+    @field_validator("yedek_model")
+    @classmethod
+    def _yedek(cls, v: str | None) -> str | None:
+        if v and v not in _MODEL_IDLERI:
+            raise ValueError("Bilinmeyen yedek model")
+        return v or None
+
+
 class AgentGirdi(BaseModel):
     ad: str = Field(min_length=2, max_length=80)
     aciklama: str | None = Field(default=None, max_length=300)
@@ -127,7 +171,22 @@ class AgentGirdi(BaseModel):
     mcp_ops: bool = True
     mcp_purpleline: bool = True
     araclar: list[str] | None = Field(default=None, max_length=100)
+    llm: LlmAyari | None = None
+    guardlar: list[GuardAyari] | None = Field(default=None, max_length=20)
     not_: str | None = Field(default=None, alias="not", max_length=300)
+
+    def degerler(self) -> dict[str, Any]:
+        """Veritabanına yazılacak düz değerler (iç içe ayarlar sözlüğe çevrilir)."""
+        d = self.model_dump(include=set(ALANLAR))
+        d["ad"] = d["ad"].strip()
+        return {x: d.get(x) for x in ALANLAR}
+
+    @field_validator("guardlar")
+    @classmethod
+    def _guardlar(cls, v: list[GuardAyari] | None) -> list[GuardAyari] | None:
+        if v is not None and len({g.tur for g in v}) != len(v):
+            raise ValueError("Her guard türü bir kez yer alabilir")
+        return v
 
     @field_validator("model")
     @classmethod
@@ -205,7 +264,18 @@ async def _surum_kaydet(s: AsyncSession, a: Agent, k: Kimlik, not_: str | None) 
 @yonlendirici.get("/agent-secenekleri")
 async def secenekler(k: Kimlik = Depends(kimlik)) -> dict[str, Any]:
     """Panel düzenleyicisi için: modeller, sesler ve salt okunur sistem kuralları."""
-    return {"modeller": MODELLER, "sesler": SESLER, "sistem_kurallari": SISTEM_KURALLARI}
+    from maliyet import azure_tts_fiyati, deepgram_dakika_fiyati
+
+    return {
+        "modeller": MODELLER,
+        "sesler": SESLER,
+        "eforlar": EFORLAR,
+        "sistem_kurallari": SISTEM_KURALLARI,
+        "guard_turleri": GUARD_TURLERI,
+        "aksiyon_adlari": AKSIYON_ADLARI,
+        "varsayilan_guardlar": varsayilan_guardlar(),
+        "ses_fiyati": {"stt_dk": deepgram_dakika_fiyati(), "tts_1m_karakter": azure_tts_fiyati()},
+    }
 
 
 _ARAC_ONBELLEK: dict[str, Any] = {"zaman": 0.0, "veri": None}
@@ -264,9 +334,7 @@ async def agent_olustur(
     girdi: AgentGirdi, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
 ) -> dict[str, Any]:
     await _ad_bos_mu(s, girdi.ad)
-    a = Agent(
-        **{x: getattr(girdi, x) for x in ALANLAR}, guncelleyen_id=k.kullanici.id if k.kullanici else None
-    )
+    a = Agent(**girdi.degerler(), guncelleyen_id=k.kullanici.id if k.kullanici else None)
     a.ad = a.ad.strip()
     s.add(a)
     await s.flush()
@@ -281,7 +349,7 @@ async def agent_guncelle(
 ) -> dict[str, Any]:
     a = await _getir(s, agent_id)
     await _ad_bos_mu(s, girdi.ad, haric=a.id)
-    yeni = {x: getattr(girdi, x) for x in ALANLAR}
+    yeni = girdi.degerler()
     yeni["ad"] = yeni["ad"].strip()
     if all(getattr(a, x) == yeni[x] for x in ALANLAR):
         return _cikti(a, ayrinti=True)  # değişiklik yok: yeni sürüm açma

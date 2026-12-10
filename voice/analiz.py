@@ -88,6 +88,8 @@ def gorusme_dokumu(mesajlar: list[Any]) -> list[dict[str, str]]:
         if konusan is None:
             continue
         if isinstance(icerik, str):
+            if konusan == "Kullanıcı" and icerik.startswith("[Otomatik denetim notu"):
+                konusan = "Denetim"  # guard'ın modele bıraktığı not; kullanıcı söylemedi
             ekle(konusan, icerik)
         elif isinstance(icerik, list):
             for blok in map(_sozluk, icerik):

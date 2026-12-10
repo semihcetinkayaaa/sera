@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import anthropic
 from dotenv import load_dotenv
 from loguru import logger
 from mcp.client.session_group import StreamableHttpParameters
@@ -62,6 +63,7 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 from analiz import gorusmeyi_degerlendir
+from guardlar import CikisDenetimi, Denetci, GirisDenetimi
 from maliyet import KullanimSayaci
 from prompts import (
     TEST_ALARMI,
@@ -146,6 +148,61 @@ async def araclari_baglan(agent: dict | None = None) -> ToolsSchema | None:
         logger.warning("Hiçbir MCP sunucusu ayarlı/erişilebilir değil: SERA araçsız konuşacak")
         return None
     return ToolsSchema(standard_tools=list(birlesik.values()))
+
+
+REDDE_YEDEKLI = ("claude-opus-5-5", "claude-sonnet-5-5")  # güvenlik reddinde sunucu tarafı yedek
+REDDE_YEDEK_BETA = "server-side-fallback-2026-07-01"
+
+
+class YedekliAnthropicLLM(AnthropicLLMService):
+    """Ana model hata verirse (aşırı yük, sunucu hatası, bağlantı) isteği yedek modelle yeniden gönderir.
+    Opus/Sonnet 5.5'te güvenlik sınıflandırıcısı nadiren reddederse API isteği kendisi uygun modelle
+    yeniden çalıştırır (server-side fallback)."""
+
+    def __init__(self, *args, yedek_model: str | None = None, denetci: Denetci | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._yedek = yedek_model
+        self._denetci = denetci
+        self._ana_bozuk = False  # ana model bir kez hata verdiyse görüşmenin geri kalanı yedekle sürer
+
+    def _yedege_cevir(self, params: dict) -> dict:
+        # Ana modele özgü düşünme ayarı yedekte geçersiz olabilir: yalnızca efor taşınır
+        yedek = {k: v for k, v in params.items() if k not in ("thinking", "fallbacks")}
+        yedek["model"] = self._yedek
+        yedek["betas"] = [b for b in params.get("betas", []) if b != REDDE_YEDEK_BETA]
+        yedek["output_config"] = {**params.get("output_config", {})}
+        yedek["output_config"].setdefault("effort", "low")
+        return self._redde_yedek(yedek)
+
+    @staticmethod
+    def _redde_yedek(params: dict) -> dict:
+        if params.get("model") in REDDE_YEDEKLI:
+            params = {**params, "betas": [*params.get("betas", []), REDDE_YEDEK_BETA], "fallbacks": "default"}
+        return params
+
+    async def _create_message_stream(self, api_call, params):
+        params = self._redde_yedek(params)
+        if self._ana_bozuk and self._yedek:
+            return await super()._create_message_stream(api_call, self._yedege_cevir(params))
+        try:
+            return await super()._create_message_stream(api_call, params)
+        except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
+            durum = getattr(e, "status_code", None)
+            gecici = durum is None or durum >= 500 or durum == 429
+            if not self._yedek or self._yedek == params.get("model") or not gecici:
+                raise
+            logger.warning(
+                "Model {} hata verdi ({}), yedek {} deneniyor", params.get("model"), durum or e, self._yedek
+            )
+            if self._denetci:
+                self._denetci.sistem_olayi(
+                    "yedek_model",
+                    "Yedek model",
+                    f"{params.get('model')} hata verdi ({durum or type(e).__name__}); "
+                    f"{self._yedek} kullanıldı",
+                )
+            self._ana_bozuk = True
+            return await super()._create_message_stream(api_call, self._yedege_cevir(params))
 
 
 class MetinYayini(FrameProcessor):
@@ -253,6 +310,7 @@ async def run_bot(
     kriz: dict | None = None,
     kriz_durum: dict | None = None,
     agent: dict | None = None,
+    denetim_olay: Callable[[dict], None] | None = None,
 ) -> dict | None:
     """Bir görüşmeyi baştan sona yürütür; bitince analiz kaydını döndürür.
 
@@ -298,14 +356,27 @@ async def run_bot(
         )
     )
 
-    llm = AnthropicLLMService(
+    # Guardlar ve model ayarları (agent ekranından)
+    denetci = Denetci(agent.get("guardlar"), olay=denetim_olay)
+    llm_ayari = agent.get("llm") or {}
+    ek_ayarlar: dict[str, Any] = {}
+    if llm_ayari.get("efor"):
+        ek_ayarlar["effort"] = llm_ayari["efor"]
+    if llm_ayari.get("max_token"):
+        ek_ayarlar["max_tokens"] = int(llm_ayari["max_token"])
+    llm = YedekliAnthropicLLM(
         api_key=ayar("ANTHROPIC_API_KEY"),
         settings=AnthropicLLMService.Settings(
             model=agent["model"],
             system_instruction=sistem_talimati(agent["kisilik"])
             + (kriz_talimati(kriz) if kriz else alarm_talimati(alarm) if alarm else ""),
+            **ek_ayarlar,
         ),
+        yedek_model=llm_ayari.get("yedek_model"),
+        denetci=denetci,
     )
+    if denetci.guardlar:
+        logger.info("Guardlar: {}", ", ".join(g["tur"] + "/" + g["aksiyon"] for g in denetci.guardlar))
 
     # akis: ses üretilirken çalınmaya başlar, cümleler arasında boşluk kalmaz (önerilen)
     # http: her cümle ayrı ayrı, tamamı üretildikten sonra çalınır (cümle aralarında kısa duraklar olur)
@@ -392,8 +463,10 @@ async def run_bot(
         [
             transport.input(),
             *([] if metin_modu else [stt]),
+            GirisDenetimi(denetci, yaz=yaz if metin_modu else None),
             user_aggregator,
             llm,
+            CikisDenetimi(denetci),
             *([MetinYayini(yaz)] if metin_modu else [tts]),
             transport.output(),
             *([kayit] if kayit else []),
@@ -494,7 +567,8 @@ async def run_bot(
     @user_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message: UserTurnStoppedMessage):
         logger.info("🗣  Kullanıcı: {}", message.content)
-        yaz("Kullanıcı", message.content)
+        engellendi = (message.content or "").startswith("[Otomatik denetim notu")
+        yaz("Kullanıcı", "(mesaj denetime takıldı)" if engellendi else message.content)
 
     @assistant_aggregator.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message: AssistantTurnStoppedMessage):
@@ -506,6 +580,7 @@ async def run_bot(
     finally:
         if sinir_gorevi:
             sinir_gorevi.cancel()
+        await denetci.bitir()
         # Görüşme bitti: özet + karar. Görev iptal edilse bile analiz tamamlansın diye ayrı görevde.
         analiz = asyncio.ensure_future(
             gorusmeyi_degerlendir(
@@ -518,10 +593,17 @@ async def run_bot(
             )
         )
         try:
-            return await asyncio.shield(analiz)
+            kayit = await asyncio.shield(analiz)
         except Exception as e:
             logger.exception("Görüşme sonu analizi çalışmadı: {}", e)
             return None
+        if kayit is not None:
+            kayit["denetim"] = denetci.olaylar
+            if denetim_maliyeti := denetci.maliyet():
+                m = kayit.setdefault("maliyet", {"para_birimi": "USD", "kalemler": {}, "toplam": 0.0})
+                m.setdefault("kalemler", {})["denetim_llm (claude-haiku-5-5)"] = round(denetim_maliyeti, 6)
+                m["toplam"] = round(m.get("toplam", 0.0) + denetim_maliyeti, 6)
+        return kayit
 
 
 async def bot(runner_args: RunnerArguments):
