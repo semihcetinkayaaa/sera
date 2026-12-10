@@ -39,6 +39,8 @@ from twilio.request_validator import RequestValidator
 from twilio.rest import Client as TwilioClient
 from twilio.twiml.voice_response import Connect, Dial, VoiceResponse
 
+import agentler
+from agentler import agent_sec, varsayilani_hazirla
 from analiz import webhooka_gonder
 from bot import anahtarlari_kontrol_et, ayar, run_bot
 from db import Arama, OturumYapici, oturum_al, simdi, utc
@@ -78,11 +80,13 @@ async def yasam(app: FastAPI):
         await s.commit()
         if sonuc.rowcount:
             logger.warning("{} yarım kalmış arama 'kesildi' olarak kapatıldı", sonuc.rowcount)
+        await varsayilani_hazirla(s)
     yield
 
 
 app = FastAPI(title="SERA", docs_url=None, redoc_url=None, openapi_url=None, lifespan=yasam)
 app.include_router(kimlik_yonlendirici)
+app.include_router(agentler.yonlendirici)
 
 
 def maskele(telefon: str) -> str:
@@ -148,6 +152,11 @@ def gorunum(a: Arama, dokum: bool = False) -> dict[str, Any]:
         "tur": a.tur,
         "katilim": a.katilim,
         "kriz": a.kriz,
+        "agent": (
+            {"id": a.agent_id, "ad": a.agent.ad if a.agent else "(silinmiş)", "surum": a.agent_surum}
+            if a.agent_id
+            else None
+        ),
     }
     if dokum:
         sonuc["dokum"] = a.dokum if a.dokum is not None else calisma.get("canli", [])
@@ -253,6 +262,7 @@ class AramaIstegi(BaseModel):
     kisi_adi: str | None = Field(
         default=None, max_length=60, description="Selamlamada kullanılır: 'Merhaba Ayşe'"
     )
+    agent_id: int | None = Field(default=None, description="Görüşmeyi yapacak agent (boşsa varsayılan)")
 
 
 @app.get("/health")
@@ -269,9 +279,12 @@ async def arama_baslat(
         raise HTTPException(status_code=422, detail="Telefon E.164 biçiminde olmalı (ör. +905321234567)")
     if not (genel_adres() and ayar("TWILIO_NUMARA")):
         raise HTTPException(status_code=503, detail="SERA_PUBLIC_URL / TWILIO_NUMARA ayarlı değil")
+    agent = await agent_sec(s, istek.agent_id)
 
     a = Arama(
         kaynak=k.kaynak,
+        agent_id=agent["id"],
+        agent_surum=agent["surum"],
         baslatan_id=k.kullanici.id if k.kullanici else None,
         telefon_maskeli=maskele(telefon),
         alarm=(
@@ -283,7 +296,7 @@ async def arama_baslat(
     s.add(a)
     await s.commit()
     gid, gizli = a.id, secrets.token_urlsafe(24)
-    CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": []}
+    CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": [], "agent": agent}
 
     ws_adresi = re.sub(r"^http", "ws", genel_adres()) + f"/ws/{gid}/{gizli}"  # https → wss
     twiml = VoiceResponse()
@@ -345,6 +358,7 @@ class KrizDavetIstegi(BaseModel):
     dogrudan: bool = Field(default=False, description="True: SERA konuşmadan kişiyi hemen hatta bağlar")
     kriz: Kriz
     geri_bildirim_url: str | None = Field(default=None, max_length=500)
+    agent_id: int | None = Field(default=None, description="Görüşmeyi yapacak agent (boşsa varsayılan)")
 
 
 def konferans(twiml: VoiceResponse, oda: str) -> None:
@@ -379,8 +393,11 @@ async def kriz_daveti(
     if url and not (url.startswith("https://") or (yerel and not genel_adres().startswith("https"))):
         raise HTTPException(status_code=422, detail="geri_bildirim_url https olmalı")
     kriz = istek.kriz.model_dump()
+    agent = await agent_sec(s, istek.agent_id)
     a = Arama(
         kaynak=k.kaynak,
+        agent_id=agent["id"],
+        agent_surum=agent["surum"],
         baslatan_id=k.kullanici.id if k.kullanici else None,
         telefon_maskeli=maskele(telefon),
         tur="kriz",
@@ -406,7 +423,7 @@ async def kriz_daveti(
         )
     else:
         gizli = secrets.token_urlsafe(24)
-        CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": []}
+        CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": [], "agent": agent}
         baglan = Connect()
         baglan.stream(url=re.sub(r"^http", "ws", genel_adres()) + f"/ws/{gid}/{gizli}")
         twiml.append(baglan)
@@ -512,6 +529,7 @@ async def ozet(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
 
 class WebGorusmeIstegi(BaseModel):
     alarm: Alarm | None = None
+    agent_id: int | None = Field(default=None, description="Görüşmeyi yapacak agent (boşsa varsayılan)")
 
 
 WEB_BAGLANMA_SN = 60
@@ -532,8 +550,11 @@ async def web_gorusme_baslat(
     """Panelden, tarayıcının mikrofonu ve hoparlörüyle SERA görüşmesi (telefonsuz)."""
     if not k.kullanici:
         raise HTTPException(status_code=403, detail="Web görüşmesi yalnızca panel kullanıcılarına açık")
+    agent = await agent_sec(s, istek.agent_id)
     a = Arama(
         kaynak="web",
+        agent_id=agent["id"],
+        agent_surum=agent["surum"],
         baslatan_id=k.kullanici.id,
         telefon_maskeli="Tarayıcı",
         alarm=istek.alarm.model_dump() if istek.alarm else None,
@@ -541,7 +562,7 @@ async def web_gorusme_baslat(
     s.add(a)
     await s.commit()
     gizli = secrets.token_urlsafe(24)
-    CANLI[a.id] = {"gizli": gizli, "ws_baglandi": False, "canli": []}
+    CANLI[a.id] = {"gizli": gizli, "ws_baglandi": False, "canli": [], "agent": agent}
     asyncio.create_task(web_baglanmazsa_kapat(a.id))
     logger.info("🌐 Web görüşmesi açıldı {} ({})", a.id[:8], k.kullanici.eposta)
     return {**gorunum(await arama_getir(a.id)), "ses_yolu": f"/ws/web/{a.id}/{gizli}"}
@@ -586,7 +607,13 @@ async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
 
     try:
         calisma["kayit"] = await run_bot(
-            transport, alarm=a.alarm, oturum=gid, kanal="web", webhook=False, olay=canli_yaz
+            transport,
+            alarm=a.alarm,
+            oturum=gid,
+            kanal="web",
+            webhook=False,
+            olay=canli_yaz,
+            agent=calisma.get("agent"),
         )
     finally:
         await sonuclandir(gid)
@@ -776,6 +803,7 @@ async def ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
             olay=canli_yaz,
             kriz=a.kriz if a.tur == "kriz" else None,
             kriz_durum=kriz_durum,
+            agent=calisma.get("agent"),
         )
     finally:
         await sonuclandir(gid)

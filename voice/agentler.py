@@ -1,0 +1,352 @@
+"""Agent yönetimi: panelden düzenlenebilen sesli agent'lar ve sürüm geçmişi.
+
+- Herkes (panel kullanıcıları ve entegrasyonlar) agent'ları görür ve görüşmede seçebilir.
+- Oluşturma / düzenleme / geri alma / varsayılan yapma yalnızca yöneticiye açık.
+- Her kayıt yeni bir sürüm oluşturur; eski bir sürüme dönmek de yeni sürüm olarak kaydedilir (iz kaybolmaz).
+- Kişilik (talimat) düzenlenebilir; sabit sistem kuralları (prompts.SISTEM_KURALLARI) her zaman sona eklenir.
+"""
+
+import os
+import time
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from db import Agent, AgentSurumu, oturum_al, simdi, utc
+from kimlik import Kimlik, kimlik, yonetici
+from prompts import SELAMLAMA, SISTEM_KURALLARI, VARSAYILAN_ISIM, VARSAYILAN_KISILIK
+
+yonlendirici = APIRouter(prefix="/api/v1")
+
+MODELLER = [
+    {
+        "id": "claude-haiku-5-5",
+        "ad": "Claude Haiku 5.5",
+        "aciklama": "En hızlı ve en ucuz; sesli sohbet için önerilen",
+    },
+    {
+        "id": "claude-sonnet-5-5",
+        "ad": "Claude Sonnet 5.5",
+        "aciklama": "Dengeli: daha akıllı, biraz daha yavaş",
+    },
+    {"id": "claude-opus-5-5", "ad": "Claude Opus 5.5", "aciklama": "En akıllı; cevaplar daha geç gelir"},
+]
+SESLER = [
+    {"id": "tr-TR-EmelNeural", "ad": "Emel (Türkçe, kadın)"},
+    {"id": "tr-TR-AhmetNeural", "ad": "Ahmet (Türkçe, erkek)"},
+    {"id": "en-US-Ava:DragonHDLatestNeural", "ad": "Ava HD (kadın, duyguya göre ton)"},
+    {"id": "de-DE-Seraphina:DragonHDLatestNeural", "ad": "Seraphina HD (kadın, duyguya göre ton)"},
+    {"id": "it-IT-Isabella:DragonHDLatestNeural", "ad": "Isabella HD (kadın, duyguya göre ton)"},
+    {"id": "en-US-Andrew:DragonHDLatestNeural", "ad": "Andrew HD (erkek, duyguya göre ton)"},
+    {"id": "de-DE-Florian:DragonHDLatestNeural", "ad": "Florian HD (erkek, duyguya göre ton)"},
+]
+_MODEL_IDLERI = {m["id"] for m in MODELLER}
+_SES_IDLERI = {s["id"] for s in SESLER}
+
+# Görüşmeye ve sürüm kaydına giren düzenlenebilir alanlar
+ALANLAR = (
+    "ad",
+    "aciklama",
+    "isim",
+    "selamlama",
+    "kisilik",
+    "model",
+    "ses",
+    "hiz",
+    "mcp_ops",
+    "mcp_purpleline",
+    "araclar",
+)
+
+
+def anlik_goruntu(a: Agent) -> dict[str, Any]:
+    """Agent'ın görüşmede kullanılacak hali (sürüm ve kimlik dahil)."""
+    return {"id": a.id, "surum": a.surum, **{k: getattr(a, k) for k in ALANLAR}}
+
+
+def kod_varsayilani() -> dict[str, Any]:
+    """Veritabanında agent yoksa (ör. yerel deneme) kullanılan varsayılan agent."""
+    return {
+        "id": None,
+        "surum": None,
+        "ad": "SERA",
+        "aciklama": None,
+        "isim": VARSAYILAN_ISIM,
+        "selamlama": SELAMLAMA,
+        "kisilik": VARSAYILAN_KISILIK,
+        "model": os.getenv("ANTHROPIC_MODEL") or "claude-haiku-5-5",
+        "ses": os.getenv("AZURE_SPEECH_VOICE") or "tr-TR-EmelNeural",
+        "hiz": os.getenv("AZURE_SPEECH_HIZ") or None,
+        "mcp_ops": True,
+        "mcp_purpleline": True,
+        "araclar": None,
+    }
+
+
+async def varsayilani_hazirla(s: AsyncSession) -> None:
+    """Hiç agent yoksa bugünkü SERA ayarlarıyla varsayılan agent'ı oluşturur (ilk açılışta bir kez)."""
+    if await s.scalar(select(func.count()).select_from(Agent)):
+        return
+    v = {
+        **kod_varsayilani(),
+        "aciklama": "Nöbet ve alarm asistanı. Agent seçilmeden yapılan aramalar (n8n) varsayılanla yapılır.",
+    }
+    a = Agent(**{k: v[k] for k in ALANLAR}, varsayilan=True)
+    s.add(a)
+    await s.flush()
+    s.add(AgentSurumu(agent_id=a.id, surum=1, icerik={k: getattr(a, k) for k in ALANLAR}, not_="İlk sürüm"))
+    await s.commit()
+
+
+async def agent_sec(s: AsyncSession, agent_id: int | None) -> dict[str, Any]:
+    """İstenen (aktif) agent'ın anlık görüntüsü; istenmediyse varsayılan; hiç yoksa koddaki varsayılan."""
+    if agent_id is not None:
+        a = await s.get(Agent, agent_id)
+        if not a or not a.aktif:
+            raise HTTPException(status_code=404, detail="Agent bulunamadı ya da kapalı")
+        return anlik_goruntu(a)
+    a = await s.scalar(select(Agent).where(Agent.varsayilan.is_(True), Agent.aktif.is_(True)))
+    return anlik_goruntu(a) if a else kod_varsayilani()
+
+
+# ---------------------------------------------------------------- şemalar
+
+
+class AgentGirdi(BaseModel):
+    ad: str = Field(min_length=2, max_length=80)
+    aciklama: str | None = Field(default=None, max_length=300)
+    isim: str = Field(default=VARSAYILAN_ISIM, min_length=1, max_length=40)
+    selamlama: str = Field(min_length=2, max_length=500)
+    kisilik: str = Field(min_length=20, max_length=20000)
+    model: str = "claude-haiku-5-5"
+    ses: str = "tr-TR-EmelNeural"
+    hiz: str | None = Field(default=None, max_length=10)
+    mcp_ops: bool = True
+    mcp_purpleline: bool = True
+    araclar: list[str] | None = Field(default=None, max_length=100)
+    not_: str | None = Field(default=None, alias="not", max_length=300)
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, v: str) -> str:
+        if v not in _MODEL_IDLERI:
+            raise ValueError("Bilinmeyen model")
+        return v
+
+    @field_validator("ses")
+    @classmethod
+    def _ses(cls, v: str) -> str:
+        if v not in _SES_IDLERI:
+            raise ValueError("Bilinmeyen ses")
+        return v
+
+    @field_validator("hiz", mode="before")
+    @classmethod
+    def _hiz(cls, v: Any) -> Any:
+        if v in (None, ""):
+            return None
+        try:
+            sayi = float(str(v).replace(",", "."))
+        except ValueError:
+            raise ValueError("Konuşma hızı sayı olmalı (ör. 1.05)") from None
+        if not 0.5 <= sayi <= 2.0:
+            raise ValueError("Konuşma hızı 0.5 ile 2.0 arasında olmalı")
+        return f"{sayi:g}"
+
+
+def _cikti(a: Agent, ayrinti: bool = False) -> dict[str, Any]:
+    d = {
+        "id": a.id,
+        **{k: getattr(a, k) for k in ALANLAR},
+        "varsayilan": a.varsayilan,
+        "aktif": a.aktif,
+        "surum": a.surum,
+        "guncelleme": utc(a.guncelleme).isoformat(timespec="seconds") if a.guncelleme else None,
+        "guncelleyen": a.guncelleyen.ad if a.guncelleyen else None,
+    }
+    if not ayrinti:
+        d.pop("kisilik")
+    return d
+
+
+async def _getir(s: AsyncSession, agent_id: int) -> Agent:
+    a = await s.get(Agent, agent_id)
+    if not a:
+        raise HTTPException(status_code=404, detail="Agent bulunamadı")
+    return a
+
+
+async def _ad_bos_mu(s: AsyncSession, ad: str, haric: int | None = None) -> None:
+    q = select(Agent.id).where(func.lower(Agent.ad) == ad.strip().lower())
+    if haric is not None:
+        q = q.where(Agent.id != haric)
+    if await s.scalar(q):
+        raise HTTPException(status_code=409, detail="Bu adda bir agent zaten var")
+
+
+async def _surum_kaydet(s: AsyncSession, a: Agent, k: Kimlik, not_: str | None) -> None:
+    s.add(
+        AgentSurumu(
+            agent_id=a.id,
+            surum=a.surum,
+            icerik={x: getattr(a, x) for x in ALANLAR},
+            not_=(not_ or "").strip()[:300] or None,
+            olusturan_id=k.kullanici.id if k.kullanici else None,
+        )
+    )
+
+
+# ---------------------------------------------------------------- uçlar
+
+
+@yonlendirici.get("/agent-secenekleri")
+async def secenekler(k: Kimlik = Depends(kimlik)) -> dict[str, Any]:
+    """Panel düzenleyicisi için: modeller, sesler ve salt okunur sistem kuralları."""
+    return {"modeller": MODELLER, "sesler": SESLER, "sistem_kurallari": SISTEM_KURALLARI}
+
+
+_ARAC_ONBELLEK: dict[str, Any] = {"zaman": 0.0, "veri": None}
+
+
+@yonlendirici.get("/agent-araclari")
+async def araclar(k: Kimlik = Depends(kimlik)) -> dict[str, list[dict[str, str]]]:
+    """MCP sunucularındaki araçlar (agent'a izin verirken seçmek için). 5 dakika önbelleklenir."""
+    from bot import _mcp_araclari, ayar  # döngüsel içe aktarmayı önlemek için burada
+
+    if _ARAC_ONBELLEK["veri"] and time.time() - _ARAC_ONBELLEK["zaman"] < 300:
+        return _ARAC_ONBELLEK["veri"]
+    veri: dict[str, list[dict[str, str]]] = {}
+    for ad, url, token in (
+        ("ops", ayar("MCP_URL"), ayar("MCP_TOKEN")),
+        ("purpleline", ayar("PURPLELINE_MCP_URL"), ayar("PURPLELINE_MCP_TOKEN")),
+    ):
+        liste = await _mcp_araclari(ad, url, token) if url and token else []
+        veri[ad] = [{"ad": a.name, "aciklama": (a.description or "").split("\n")[0][:200]} for a in liste]
+    _ARAC_ONBELLEK.update(zaman=time.time(), veri=veri)
+    return veri
+
+
+@yonlendirici.get("/agentlar")
+async def agent_listesi(
+    k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+) -> list[dict[str, Any]]:
+    satirlar = await s.scalars(select(Agent).order_by(Agent.varsayilan.desc(), Agent.aktif.desc(), Agent.ad))
+    return [_cikti(a) for a in satirlar]
+
+
+@yonlendirici.get("/agentlar/{agent_id}")
+async def agent_ayrintisi(
+    agent_id: int, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    a = await _getir(s, agent_id)
+    surumler = await s.scalars(
+        select(AgentSurumu).where(AgentSurumu.agent_id == a.id).order_by(AgentSurumu.surum.desc()).limit(50)
+    )
+    return {
+        **_cikti(a, ayrinti=True),
+        "surumler": [
+            {
+                "surum": v.surum,
+                "not": v.not_,
+                "olusturma": utc(v.olusturma).isoformat(timespec="seconds"),
+                "olusturan": v.olusturan.ad if v.olusturan else None,
+            }
+            for v in surumler
+        ],
+    }
+
+
+@yonlendirici.post("/agentlar", status_code=201)
+async def agent_olustur(
+    girdi: AgentGirdi, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    await _ad_bos_mu(s, girdi.ad)
+    a = Agent(
+        **{x: getattr(girdi, x) for x in ALANLAR}, guncelleyen_id=k.kullanici.id if k.kullanici else None
+    )
+    a.ad = a.ad.strip()
+    s.add(a)
+    await s.flush()
+    await _surum_kaydet(s, a, k, girdi.not_ or "Oluşturuldu")
+    await s.commit()
+    return _cikti(await _getir(s, a.id), ayrinti=True)
+
+
+@yonlendirici.put("/agentlar/{agent_id}")
+async def agent_guncelle(
+    agent_id: int, girdi: AgentGirdi, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    a = await _getir(s, agent_id)
+    await _ad_bos_mu(s, girdi.ad, haric=a.id)
+    yeni = {x: getattr(girdi, x) for x in ALANLAR}
+    yeni["ad"] = yeni["ad"].strip()
+    if all(getattr(a, x) == yeni[x] for x in ALANLAR):
+        return _cikti(a, ayrinti=True)  # değişiklik yok: yeni sürüm açma
+    for x, v in yeni.items():
+        setattr(a, x, v)
+    a.surum += 1
+    a.guncelleme = simdi()
+    a.guncelleyen_id = k.kullanici.id if k.kullanici else None
+    await _surum_kaydet(s, a, k, girdi.not_)
+    await s.commit()
+    return _cikti(await _getir(s, a.id), ayrinti=True)
+
+
+class GeriAl(BaseModel):
+    surum: int = Field(ge=1)
+
+
+@yonlendirici.post("/agentlar/{agent_id}/geri-al")
+async def agent_geri_al(
+    agent_id: int, girdi: GeriAl, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    a = await _getir(s, agent_id)
+    eski = await s.scalar(
+        select(AgentSurumu).where(AgentSurumu.agent_id == a.id, AgentSurumu.surum == girdi.surum)
+    )
+    if not eski:
+        raise HTTPException(status_code=404, detail="Sürüm bulunamadı")
+    icerik = {x: eski.icerik.get(x, getattr(a, x)) for x in ALANLAR}
+    await _ad_bos_mu(s, icerik["ad"], haric=a.id)
+    for x, v in icerik.items():
+        setattr(a, x, v)
+    a.surum += 1
+    a.guncelleme = simdi()
+    a.guncelleyen_id = k.kullanici.id if k.kullanici else None
+    await _surum_kaydet(s, a, k, f"{girdi.surum}. sürüme geri dönüldü")
+    await s.commit()
+    return _cikti(await _getir(s, a.id), ayrinti=True)
+
+
+@yonlendirici.post("/agentlar/{agent_id}/varsayilan")
+async def agent_varsayilan_yap(
+    agent_id: int, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    a = await _getir(s, agent_id)
+    if not a.aktif:
+        raise HTTPException(status_code=409, detail="Kapalı agent varsayılan yapılamaz")
+    await s.execute(update(Agent).values(varsayilan=False))
+    a.varsayilan = True
+    await s.commit()
+    return _cikti(await _getir(s, a.id))
+
+
+class Durum(BaseModel):
+    aktif: bool
+
+
+@yonlendirici.post("/agentlar/{agent_id}/durum")
+async def agent_durum(
+    agent_id: int, girdi: Durum, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    a = await _getir(s, agent_id)
+    if a.varsayilan and not girdi.aktif:
+        raise HTTPException(
+            status_code=409, detail="Varsayılan agent kapatılamaz; önce başka birini varsayılan yapın"
+        )
+    a.aktif = girdi.aktif
+    await s.commit()
+    return _cikti(await _getir(s, a.id))

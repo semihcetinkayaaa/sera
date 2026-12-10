@@ -55,13 +55,12 @@ from pipecat.workers.runner import WorkerRunner
 from analiz import gorusmeyi_degerlendir
 from maliyet import KullanimSayaci
 from prompts import (
-    SELAMLAMA,
-    SISTEM_TALIMATI,
     TEST_ALARMI,
     alarm_selamlamasi,
     alarm_talimati,
     kriz_selamlamasi,
     kriz_talimati,
+    sistem_talimati,
 )
 
 load_dotenv(override=True)
@@ -111,21 +110,29 @@ async def _mcp_araclari(ad: str, url: str, token: str) -> list:
         return []
 
 
-async def araclari_baglan() -> ToolsSchema | None:
+async def araclari_baglan(agent: dict | None = None) -> ToolsSchema | None:
     """MCP sunucularının araçlarını toplar:
     - ops-mcp (MCP_URL / MCP_TOKEN): satış, ödeme, sistem sağlığı, hatalar...
     - Purpleline MCP (PURPLELINE_MCP_URL / PURPLELINE_MCP_TOKEN): nöbet, alarm geçmişi, arıza süreçleri;
       anahtarın izni varsa nöbet devretme, arıza açma, kriz hattına çağırma.
     Aynı adlı araç iki sunucuda varsa Purpleline'ınki kullanılır (nöbetin asıl kaynağı)."""
+    agent = agent or {}
     sunucular = [
-        ("ops", ayar("MCP_URL"), ayar("MCP_TOKEN")),
-        ("purpleline", ayar("PURPLELINE_MCP_URL"), ayar("PURPLELINE_MCP_TOKEN")),
+        ("ops", ayar("MCP_URL"), ayar("MCP_TOKEN"), agent.get("mcp_ops", True)),
+        (
+            "purpleline",
+            ayar("PURPLELINE_MCP_URL"),
+            ayar("PURPLELINE_MCP_TOKEN"),
+            agent.get("mcp_purpleline", True),
+        ),
     ]
+    izinli = set(agent["araclar"]) if agent.get("araclar") is not None else None  # None: hepsi
     birlesik: dict[str, Any] = {}
-    for ad, url, token in sunucular:
-        if url and token:
+    for ad, url, token, acik in sunucular:
+        if url and token and acik:
             for arac in await _mcp_araclari(ad, url, token):
-                birlesik[arac.name] = arac  # sonraki (Purpleline) aynı adı ezer
+                if izinli is None or arac.name in izinli:
+                    birlesik[arac.name] = arac  # sonraki (Purpleline) aynı adı ezer
     if not birlesik:
         logger.warning("Hiçbir MCP sunucusu ayarlı/erişilebilir değil: SERA araçsız konuşacak")
         return None
@@ -215,6 +222,7 @@ async def run_bot(
     olay: Callable[[str, str], None] | None = None,
     kriz: dict | None = None,
     kriz_durum: dict | None = None,
+    agent: dict | None = None,
 ) -> dict | None:
     """Bir görüşmeyi baştan sona yürütür; bitince analiz kaydını döndürür.
 
@@ -230,13 +238,19 @@ async def run_bot(
             except Exception as e:  # canlı döküm görüşmeyi asla bozmasın
                 logger.warning("Canlı döküm yazılamadı: {}", e)
 
+    if agent is None:
+        from agentler import kod_varsayilani
+
+        agent = kod_varsayilani()
     telefon = kanal == "telefon"
     # Tarayıcı paneli (RTVI istemcisi yok) ve telefon: selamlama bağlantı kurulunca yapılır
     baglaninca_selamla = kanal in ("telefon", "web")
     logger.info(
-        "SERA görüşmesi başlıyor (kanal: {}, model: {}, {})",
+        "Görüşme başlıyor (agent: {} s{}, kanal: {}, model: {}, {})",
+        agent["ad"],
+        agent.get("surum") or "-",
         kanal,
-        ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"),
+        agent["model"],
         f"alarm: {alarm['ad']}" if alarm else "alarm yok",
     )
     baslangic: float | None = None
@@ -252,8 +266,8 @@ async def run_bot(
     llm = AnthropicLLMService(
         api_key=ayar("ANTHROPIC_API_KEY"),
         settings=AnthropicLLMService.Settings(
-            model=ayar("ANTHROPIC_MODEL", "claude-haiku-5-5"),
-            system_instruction=SISTEM_TALIMATI
+            model=agent["model"],
+            system_instruction=sistem_talimati(agent["kisilik"])
             + (kriz_talimati(kriz) if kriz else alarm_talimati(alarm) if alarm else ""),
         ),
     )
@@ -262,7 +276,7 @@ async def run_bot(
     # http: her cümle ayrı ayrı, tamamı üretildikten sonra çalınır (cümle aralarında kısa duraklar olur)
     tts_modu = ayar("AZURE_TTS_MODU", "akis").lower()
     tts_sinifi = AzureHttpTTSService if tts_modu == "http" else AzureTTSService
-    ses = ayar("AZURE_SPEECH_VOICE", "tr-TR-EmelNeural")
+    ses = agent["ses"]
     logger.info("Seslendirme: {} ({})", ses, "http, cümle cümle" if tts_modu == "http" else "akış")
     tts = tts_sinifi(
         api_key=ayar("AZURE_SPEECH_API_KEY"),
@@ -274,11 +288,11 @@ async def run_bot(
             # Türkçe konuşmaları için dil sabitlenir. tr-TR sesleri için gerekmez.
             force_locale=not ses.startswith("tr-TR"),
             # Konuşma hızı (ör. "1.05" ya da "+5%"); boşsa sesin kendi hızı
-            rate=ayar("AZURE_SPEECH_HIZ") or None,
+            rate=agent.get("hiz") or None,
         ),
     )
 
-    mcp_araclari = await araclari_baglan()
+    mcp_araclari = await araclari_baglan(agent)
     araclar = ToolsSchema(
         standard_tools=[
             *(mcp_araclari.standard_tools if mcp_araclari else []),
@@ -378,9 +392,9 @@ async def run_bot(
         # Metin bağlama doğrudan eklenir: kullanıcı selamlamanın sözünü kesse de (alarm okunurken
         # "tamam bakıyorum" demek gibi) döküm ve model alarmın okunduğunu bilir
         if kriz:
-            metin = kriz_selamlamasi(kriz, (alarm or {}).get("kisi_adi"))
+            metin = kriz_selamlamasi(kriz, (alarm or {}).get("kisi_adi"), agent["isim"])
         else:
-            metin = alarm_selamlamasi(alarm) if alarm else SELAMLAMA
+            metin = alarm_selamlamasi(alarm, agent["isim"]) if alarm else agent["selamlama"]
         context.add_message({"role": "assistant", "content": metin})
         yaz("SERA", metin)
         # Açılış (alarm / arıza okuması) kesilemez: telefonu açarken söylenen "alo?" ya da bir gürültü

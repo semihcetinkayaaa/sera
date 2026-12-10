@@ -67,6 +67,51 @@ class Oturum(Taban):
     kullanici: Mapped[Kullanici] = relationship(lazy="joined")
 
 
+class Agent(Taban):
+    """Sesli agent: kişilik (düzenlenebilir talimat), açılış cümlesi, ses, model ve araç izinleri.
+    Her kayıt bir sürüm oluşturur (AgentSurumu); eski sürüme dönülebilir."""
+
+    __tablename__ = "agentlar"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ad: Mapped[str] = mapped_column(String(80), unique=True)  # panelde görünen ad
+    aciklama: Mapped[str | None] = mapped_column(String(300), default=None)
+    isim: Mapped[str] = mapped_column(String(40), default="SERA")  # kendini tanıtırken söylediği ad
+    selamlama: Mapped[str] = mapped_column(Text)  # alarmsız görüşmenin açılış cümlesi
+    kisilik: Mapped[str] = mapped_column(Text)  # düzenlenebilir talimat (sistem kuralları ayrıca eklenir)
+    model: Mapped[str] = mapped_column(String(60), default="claude-haiku-5-5")
+    ses: Mapped[str] = mapped_column(String(80), default="tr-TR-EmelNeural")
+    hiz: Mapped[str | None] = mapped_column(String(10), default=None)  # ör. "1.05"
+    mcp_ops: Mapped[bool] = mapped_column(Boolean, default=True)
+    mcp_purpleline: Mapped[bool] = mapped_column(Boolean, default=True)
+    araclar: Mapped[list[Any] | None] = mapped_column(default=None)  # izinli araç adları; None = hepsi
+    varsayilan: Mapped[bool] = mapped_column(Boolean, default=False)
+    aktif: Mapped[bool] = mapped_column(Boolean, default=True)
+    surum: Mapped[int] = mapped_column(Integer, default=1)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleme: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleyen_id: Mapped[int | None] = mapped_column(ForeignKey("kullanicilar.id", ondelete="SET NULL"))
+
+    guncelleyen: Mapped[Kullanici | None] = relationship(lazy="joined")
+
+
+class AgentSurumu(Taban):
+    """Bir agent'ın kaydedilmiş hali (geri almak ve hangi görüşmede ne konuştuğunu bilmek için)."""
+
+    __tablename__ = "agent_surumleri"
+    __table_args__ = (Index("ix_agent_surumleri_agent_surum", "agent_id", "surum", unique=True),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agentlar.id", ondelete="CASCADE"))
+    surum: Mapped[int] = mapped_column(Integer)
+    icerik: Mapped[dict[str, Any]] = mapped_column()  # o anki düzenlenebilir alanlar
+    not_: Mapped[str | None] = mapped_column("not", String(300), default=None)  # değişiklik notu
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    olusturan_id: Mapped[int | None] = mapped_column(ForeignKey("kullanicilar.id", ondelete="SET NULL"))
+
+    olusturan: Mapped[Kullanici | None] = relationship(lazy="joined")
+
+
 class Arama(Taban):
     __tablename__ = "aramalar"
     __table_args__ = (Index("ix_aramalar_olusturma", "olusturma"), Index("ix_aramalar_durum", "durum"))
@@ -101,8 +146,12 @@ class Arama(Taban):
     # katildi | ayrildi | gelemiyor | ulasilamadi
     katilim: Mapped[str | None] = mapped_column(String(20), default=None)
     konferans_sid: Mapped[str | None] = mapped_column(String(64), default=None)
+    # Görüşmeyi yapan agent ve o anki sürümü
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agentlar.id", ondelete="SET NULL"), default=None)
+    agent_surum: Mapped[int | None] = mapped_column(Integer, default=None)
 
     baslatan: Mapped[Kullanici | None] = relationship(lazy="joined")
+    agent: Mapped[Agent | None] = relationship(lazy="joined")
 
 
 motor = create_async_engine(veritabani_adresi(), pool_pre_ping=True)
