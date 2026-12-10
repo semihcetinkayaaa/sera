@@ -233,6 +233,19 @@
   .etiket-yazma { background: var(--warn-soft); color: var(--warn); }
   .etiket-okuma { background: var(--tool-soft); color: var(--tool); }
 
+  /* agent: MCP seçimi */
+  .mcp-kart { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .mcp-kart .ust { display: flex; gap: 8px; align-items: center; padding: 8px 10px; }
+  .mcp-kart .ust b { font-size: 13px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mcp-kart .ust button { padding: 3px 8px; font-size: 12px; }
+  .mcp-kart .uyari { font-size: 12px; color: var(--bad); padding: 0 10px 6px; }
+  .mcp-kart details { border-top: 1px solid var(--line); }
+  .mcp-kart summary { cursor: pointer; padding: 7px 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .mcp-kart .secimler { padding: 0 10px 10px; display: grid; gap: 3px; max-height: 280px; overflow-y: auto; }
+  .mcp-kart .secimler .onay { margin: 0; font-size: 12px; }
+  .mcp-kart .hizli { display: flex; gap: 6px; margin-bottom: 4px; }
+  .mcp-kart .hizli button { padding: 2px 8px; font-size: 11px; }
+
   /* test alanı */
   .test-kart { position: sticky; top: 72px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; }
   .test-kart .icerik { padding: 12px 14px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
@@ -441,10 +454,9 @@
               <label for="agModel">Model</label><select id="agModel"></select>
               <label for="agSes">Ses</label><select id="agSes"></select>
               <label for="agHiz">Konuşma hızı (boş: normal, ör. 1.05)</label><input id="agHiz" inputmode="decimal" maxlength="10" placeholder="1.0">
-              <label>Araçlar</label>
-              <div id="agMcpler"></div>
-              <label class="onay" style="margin-top:6px"><input type="checkbox" id="agTumAraclar"> Seçili sunuculardaki tüm araçlar</label>
-              <div class="arac-liste gizli" id="agAraclar" style="margin-top:8px"></div>
+              <label for="agMcpEkle">Araçlar (MCP)</label>
+              <select id="agMcpEkle" aria-label="MCP sunucusu ekle"></select>
+              <div id="agMcpler" style="display:grid;gap:8px;margin-top:8px"></div>
               <label for="agNot">Değişiklik notu (isteğe bağlı)</label>
               <input id="agNot" maxlength="300" placeholder="ör. Daha kısa cevap vermesi istendi">
               <button class="birincil genis" type="submit" id="agKaydet">Kaydet</button>
@@ -1023,14 +1035,14 @@
     $("agAd").value = a.ad; $("agIsim").value = a.isim; $("agAciklama").value = a.aciklama || "";
     $("agSelamlama").value = a.selamlama; $("agKisilik").value = a.kisilik;
     $("agModel").value = a.model; $("agSes").value = a.ses; $("agHiz").value = a.hiz || "";
-    seciliMcp = new Set(mcpVarsayilani(a)); mcpKutulariniCiz();
-    $("agTumAraclar").checked = a.araclar == null;
+    seciliMcp = new Set(mcpVarsayilani(a));
     const l = a.llm || {};
     $("agYedek").value = l.yedek_model || ""; $("agEfor").value = l.efor || ""; $("agMaxToken").value = l.max_token ? String(l.max_token) : "";
     guardlariCiz(a.guardlar || secenekler.varsayilan_guardlar);
     modelBilgisi();
-    seciliAraclar = new Set(a.araclar || []);
-    aracKutulariniCiz();
+    // Araç seçimi kayıtlı değilse (null) seçili sunuculardaki tüm araçlar seçili sayılır
+    seciliAraclar = new Set(a.araclar != null ? a.araclar : (aracListesi || []).flatMap((sv) => sv.araclar.map((t) => t.ad)));
+    mcpKutulariniCiz();
     $("agNot").value = "";
     for (const e of $("agForm").querySelectorAll("input, select, textarea")) e.disabled = !duzenler;
     goster($("agSaltOkunur"), !duzenler);
@@ -1159,33 +1171,56 @@
     if (seciliAgent && seciliAgent.mcp == null && duzJson(secili) === duzJson([...mcpVarsayilani(seciliAgent)].sort((x, y) => x - y))) return null;
     return secili;
   }
+  const seciliSunucular = () => (aracListesi || []).filter((sv) => seciliMcp.has(sv.id));
+  // Seçili sunuculardaki araçların hepsi seçiliyse null (sonradan eklenen araçlar da kullanılır), değilse liste
+  function aracVerisi() {
+    const tum = seciliSunucular().flatMap((sv) => sv.araclar.map((t) => t.ad));
+    const secili = tum.filter((ad) => seciliAraclar.has(ad));
+    const kayitli = seciliAgent && seciliAgent.araclar;
+    if (kayitli && duzJson([...new Set(kayitli)].filter((ad) => tum.includes(ad)).sort()) === duzJson([...secili].sort())) return kayitli;
+    return secili.length === tum.length ? null : secili;
+  }
   function mcpKutulariniCiz() {
-    const kutu = $("agMcpler"), liste = aracListesi || [];
-    if (!liste.length) { kutu.replaceChildren(el("div", { class: "yardim", text: "Tanımlı MCP sunucusu yok (MCP sekmesinden ekleyin)." })); return; }
-    kutu.replaceChildren(...liste.map((sv) => {
-      const cb = el("input", { type: "checkbox", disabled: yonetici() ? null : "disabled" }); cb.checked = seciliMcp.has(sv.id);
-      cb.addEventListener("change", () => { cb.checked ? seciliMcp.add(sv.id) : seciliMcp.delete(sv.id); aracKutulariniCiz(); testRozetiYenile(); });
-      const durum = !sv.aktif ? " (kapalı)" : sv.durum === "hata" ? " (bağlantı hatası)" : "";
-      return el("label", { class: "onay", style: "margin-top:4px" }, cb, el("span", { class: "nokta " + (sv.aktif ? sv.durum : "") }), sv.ad + " · " + sv.araclar.length + " araç" + durum);
+    const kutu = $("agMcpler"), liste = aracListesi || [], duzenler = yonetici();
+    // Açılır liste: henüz eklenmemiş sunucular
+    const eklenebilir = liste.filter((sv) => !seciliMcp.has(sv.id));
+    const sec = $("agMcpEkle");
+    sec.replaceChildren(el("option", { value: "", text: !liste.length ? "Tanımlı MCP sunucusu yok (MCP sekmesinden ekleyin)" : eklenebilir.length ? "+ MCP sunucusu ekle…" : "Tüm MCP sunucuları eklendi" }),
+      ...eklenebilir.map((sv) => el("option", { value: sv.id, text: sv.ad + " · " + sv.araclar.length + " araç" + (!sv.aktif ? " (kapalı)" : sv.durum === "hata" ? " (bağlantı hatası)" : "") })));
+    sec.value = ""; sec.disabled = !duzenler || !eklenebilir.length;
+    goster(sec, duzenler);
+    const secili = seciliSunucular();
+    if (!secili.length) { kutu.replaceChildren(el("div", { class: "yardim", text: "Bu agent hiçbir MCP aracı kullanmıyor; yalnızca konuşur." })); return; }
+    kutu.replaceChildren(...secili.map((sv) => {
+      const adlar = sv.araclar.map((t) => t.ad);
+      const sayi = () => adlar.filter((ad) => seciliAraclar.has(ad)).length + "/" + adlar.length + " araç";
+      const rozet = el("span", { class: "rozet", text: sayi() });
+      const kaldir = el("button", { type: "button", class: "ikincil", text: "Kaldır", title: sv.ad + " bu agent'tan kaldırılsın" });
+      kaldir.addEventListener("click", () => { seciliMcp.delete(sv.id); mcpKutulariniCiz(); testRozetiYenile(); });
+      const kutular = sv.araclar.map((t) => {
+        const cb = el("input", { type: "checkbox", value: t.ad, disabled: duzenler ? null : "disabled" });
+        cb.checked = seciliAraclar.has(t.ad);
+        cb.addEventListener("change", () => { cb.checked ? seciliAraclar.add(t.ad) : seciliAraclar.delete(t.ad); rozet.textContent = sayi(); testRozetiYenile(); });
+        return [cb, el("label", { class: "onay", title: t.aciklama }, cb, t.ad + (t.etiket === "yazma" ? " ✏️" : ""))];
+      });
+      const hepsi = (deger) => { for (const [cb] of kutular) { cb.checked = deger; deger ? seciliAraclar.add(cb.value) : seciliAraclar.delete(cb.value); } rozet.textContent = sayi(); testRozetiYenile(); };
+      const tumu = el("button", { type: "button", class: "ikincil", text: "Tümü" }), hicbiri = el("button", { type: "button", class: "ikincil", text: "Hiçbiri" });
+      tumu.addEventListener("click", () => hepsi(true)); hicbiri.addEventListener("click", () => hepsi(false));
+      const uyari = !sv.aktif ? "Bu sunucu MCP sekmesinde kapalı; görüşmede kullanılmaz." : sv.durum === "hata" ? "Son bağlantı denemesi başarısız (MCP sekmesine bakın)." : null;
+      return el("div", { class: "mcp-kart" },
+        el("div", { class: "ust" }, el("span", { class: "nokta " + (sv.aktif ? sv.durum : "") }), el("b", { text: sv.ad, title: sv.ad }), rozet, duzenler ? kaldir : null),
+        uyari ? el("div", { class: "uyari", text: uyari }) : null,
+        el("details", {}, el("summary", { text: "Araçları seç" + (adlar.length ? "" : " (araç yok)") }),
+          el("div", { class: "secimler" }, duzenler && adlar.length ? el("div", { class: "hizli" }, tumu, hicbiri) : null, ...kutular.map(([, lbl]) => lbl))));
     }));
   }
-  function aracKutulariniCiz() {
-    const kutu = $("agAraclar"), tumu = $("agTumAraclar").checked;
-    goster(kutu, !tumu);
-    if (tumu) return;
-    kutu.replaceChildren();
-    for (const sv of aracListesi || []) {
-      if (!seciliMcp.has(sv.id)) continue;
-      kutu.append(el("h4", { text: sv.ad + (sv.araclar.length ? "" : " (araç yok)") }));
-      for (const t of sv.araclar) {
-        const cb = el("input", { type: "checkbox", value: t.ad, disabled: yonetici() ? null : "disabled" });
-        cb.checked = seciliAraclar.has(t.ad);
-        cb.addEventListener("change", () => { cb.checked ? seciliAraclar.add(t.ad) : seciliAraclar.delete(t.ad); testRozetiYenile(); });
-        kutu.append(el("label", { class: "onay", title: t.aciklama }, cb, t.ad + (t.etiket === "yazma" ? " ✏️" : "")));
-      }
-    }
-  }
-  $("agTumAraclar").addEventListener("change", aracKutulariniCiz);
+  $("agMcpEkle").addEventListener("change", () => {
+    const id = Number($("agMcpEkle").value); if (!id) return;
+    seciliMcp.add(id);
+    const sv = (aracListesi || []).find((x) => x.id === id);
+    for (const t of (sv && sv.araclar) || []) seciliAraclar.add(t.ad); // yeni eklenen sunucunun araçları seçili gelir
+    mcpKutulariniCiz(); testRozetiYenile();
+  });
 
   $("agYeni").addEventListener("click", () => {
     if (!yonetici()) return hataYaz($("agHata"), "Yeni agent'ı yalnızca yöneticiler oluşturabilir.");
@@ -1199,7 +1234,7 @@
       selamlama: $("agSelamlama").value.trim(), kisilik: $("agKisilik").value, model: $("agModel").value,
       ses: $("agSes").value, hiz: $("agHiz").value.trim() || null,
       mcp_ops: seciliAgent ? seciliAgent.mcp_ops : true, mcp_purpleline: seciliAgent ? seciliAgent.mcp_purpleline : true, mcp: mcpVerisi(),
-      araclar: $("agTumAraclar").checked ? null : [...seciliAraclar],
+      araclar: aracVerisi(),
       llm: llmVerisi(), guardlar: guardVerisi(),
     };
   }
