@@ -25,3 +25,7 @@ package = false
 line-length = 110
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Prompt metinleri: madde başına tek satır, düzenlemesi kolay olsun
+"prompts.py" = ["E501"]
