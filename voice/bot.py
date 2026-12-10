@@ -26,7 +26,16 @@ from mcp.client.session_group import StreamableHttpParameters
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.frames.frames import EndFrame, EndTaskFrame, FunctionCallResultProperties, TTSSpeakFrame
+from pipecat.frames.frames import (
+    EndFrame,
+    EndTaskFrame,
+    Frame,
+    FunctionCallResultProperties,
+    LLMFullResponseEndFrame,
+    LLMTextFrame,
+    OutputTransportMessageFrame,
+    TTSSpeakFrame,
+)
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -38,7 +47,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
     UserTurnStoppedMessage,
 )
 from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
-from pipecat.processors.frame_processor import FrameDirection
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.anthropic.llm import AnthropicLLMService
@@ -139,6 +148,27 @@ async def araclari_baglan(agent: dict | None = None) -> ToolsSchema | None:
     return ToolsSchema(standard_tools=list(birlesik.values()))
 
 
+class MetinYayini(FrameProcessor):
+    """Yazılı testte cevabı akarken istemciye gönderir ve biten cevabı canlı dökümüne yazar."""
+
+    def __init__(self, yaz: Callable[[str, str], None]):
+        super().__init__()
+        self._yaz = yaz
+        self._metin = ""
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        await self.push_frame(frame, direction)
+        if isinstance(frame, LLMTextFrame) and frame.text:
+            self._metin += frame.text
+            await self.push_frame(OutputTransportMessageFrame(message={"tur": "parca", "metin": frame.text}))
+        elif isinstance(frame, LLMFullResponseEndFrame):
+            if self._metin.strip():
+                self._yaz("SERA", self._metin)
+            self._metin = ""
+            await self.push_frame(OutputTransportMessageFrame(message={"tur": "son"}))
+
+
 async def gorusmeyi_bitir(params: FunctionCallParams) -> None:
     """SERA veda ettikten sonra görüşmeyi kapatır (telefonda hat da kapanır). Kuyruktaki ses önce çalınır."""
     logger.info("📴 SERA görüşmeyi kapatıyor")
@@ -226,8 +256,8 @@ async def run_bot(
 ) -> dict | None:
     """Bir görüşmeyi baştan sona yürütür; bitince analiz kaydını döndürür.
 
-    kanal: "webrtc" (tarayıcı; selamlama istemci hazır olunca) ya da "telefon" (Twilio; 8 kHz ses,
-    selamlama hat bağlanınca).
+    kanal: "webrtc" (tarayıcı; selamlama istemci hazır olunca), "telefon" (Twilio; 8 kHz ses,
+    selamlama hat bağlanınca), "web" (panelden tarayıcı sesi) ya da "metin" (yazılı test: ses yok).
     olay: görüşme sürerken her konuşma satırı için çağrılır (konusan, metin) — canlı döküm için.
     """
 
@@ -243,8 +273,9 @@ async def run_bot(
 
         agent = kod_varsayilani()
     telefon = kanal == "telefon"
+    metin_modu = kanal == "metin"  # yazılı test: konuşma tanıma ve seslendirme yok
     # Tarayıcı paneli (RTVI istemcisi yok) ve telefon: selamlama bağlantı kurulunca yapılır
-    baglaninca_selamla = kanal in ("telefon", "web")
+    baglaninca_selamla = kanal in ("telefon", "web", "metin")
     logger.info(
         "Görüşme başlıyor (agent: {} s{}, kanal: {}, model: {}, {})",
         agent["ad"],
@@ -255,12 +286,16 @@ async def run_bot(
     )
     baslangic: float | None = None
 
-    stt = DeepgramSTTService(
-        api_key=ayar("DEEPGRAM_API_KEY"),
-        settings=DeepgramSTTService.Settings(
-            model=ayar("DEEPGRAM_MODEL", "nova-3-general"),
-            language=Language.TR,
-        ),
+    stt = (
+        None
+        if metin_modu
+        else DeepgramSTTService(
+            api_key=ayar("DEEPGRAM_API_KEY"),
+            settings=DeepgramSTTService.Settings(
+                model=ayar("DEEPGRAM_MODEL", "nova-3-general"),
+                language=Language.TR,
+            ),
+        )
     )
 
     llm = AnthropicLLMService(
@@ -278,18 +313,22 @@ async def run_bot(
     tts_sinifi = AzureHttpTTSService if tts_modu == "http" else AzureTTSService
     ses = agent["ses"]
     logger.info("Seslendirme: {} ({})", ses, "http, cümle cümle" if tts_modu == "http" else "akış")
-    tts = tts_sinifi(
-        api_key=ayar("AZURE_SPEECH_API_KEY"),
-        region=ayar("AZURE_SPEECH_REGION", "germanywestcentral"),
-        settings=tts_sinifi.Settings(
-            voice=ses,
-            language=Language.TR_TR,
-            # Çok dilli HD sesler (ör. en-US-Ava:DragonHDLatestNeural) dili metinden tahmin eder:
-            # Türkçe konuşmaları için dil sabitlenir. tr-TR sesleri için gerekmez.
-            force_locale=not ses.startswith("tr-TR"),
-            # Konuşma hızı (ör. "1.05" ya da "+5%"); boşsa sesin kendi hızı
-            rate=agent.get("hiz") or None,
-        ),
+    tts = (
+        None
+        if metin_modu
+        else tts_sinifi(
+            api_key=ayar("AZURE_SPEECH_API_KEY"),
+            region=ayar("AZURE_SPEECH_REGION", "germanywestcentral"),
+            settings=tts_sinifi.Settings(
+                voice=ses,
+                language=Language.TR_TR,
+                # Çok dilli HD sesler (ör. en-US-Ava:DragonHDLatestNeural) dili metinden tahmin eder:
+                # Türkçe konuşmaları için dil sabitlenir. tr-TR sesleri için gerekmez.
+                force_locale=not ses.startswith("tr-TR"),
+                # Konuşma hızı (ör. "1.05" ya da "+5%"); boşsa sesin kendi hızı
+                rate=agent.get("hiz") or None,
+            ),
+        )
     )
 
     mcp_araclari = await araclari_baglan(agent)
@@ -306,12 +345,12 @@ async def run_bot(
     async def on_function_calls_started(service, function_calls):
         for cagri in function_calls:
             logger.info("🔧 Araç: {} {}", cagri.function_name, cagri.arguments or "")
-            yaz("Araç", cagri.function_name)
+            yaz("Araç çağrısı", cagri.function_name)
 
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(),
+            vad_analyzer=None if metin_modu else SileroVADAnalyzer(),
             # İsteğe bağlı (SOZ_KESME_KELIME > 0): SERA konuşurken sözünü kesmek için en az bu kadar kelime
             # gerekir. Dikkat: daha az kelimeli sözler ("evet") yok sayılır. Varsayılan kapalı; açılış
             # cümlesi zaten kesilemez (aşağıda selamla()).
@@ -325,7 +364,7 @@ async def run_bot(
                 else {}
             ),
             # Sıra kullanıcıdayken bu kadar saniye sessiz kalırsa on_user_turn_idle tetiklenir
-            user_idle_timeout=float(ayar("SESSIZLIK_SN", "12")),
+            user_idle_timeout=0 if metin_modu else float(ayar("SESSIZLIK_SN", "12")),
         ),
     )
 
@@ -352,10 +391,10 @@ async def run_bot(
     pipeline = Pipeline(
         [
             transport.input(),
-            stt,
+            *([] if metin_modu else [stt]),
             user_aggregator,
             llm,
-            tts,
+            *([MetinYayini(yaz)] if metin_modu else [tts]),
             transport.output(),
             *([kayit] if kayit else []),
             assistant_aggregator,
@@ -397,6 +436,8 @@ async def run_bot(
             metin = alarm_selamlamasi(alarm, agent["isim"]) if alarm else agent["selamlama"]
         context.add_message({"role": "assistant", "content": metin})
         yaz("SERA", metin)
+        if metin_modu:
+            return
         # Açılış (alarm / arıza okuması) kesilemez: telefonu açarken söylenen "alo?" ya da bir gürültü
         # okumayı yarıda bırakmasın. Bu sırada söylenenler kaybolmaz; okuma bitince cevaplanır.
         acilis = TTSSpeakFrame(metin, append_to_context=False)

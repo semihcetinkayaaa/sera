@@ -10,8 +10,17 @@ aynı HTTPS adresinden çalışır.
 """
 
 import json
+from collections.abc import Callable
 
-from pipecat.frames.frames import AudioRawFrame, Frame, InputAudioRawFrame, InterruptionFrame
+from pipecat.frames.frames import (
+    AudioRawFrame,
+    Frame,
+    InputAudioRawFrame,
+    InterruptionFrame,
+    LLMMessagesAppendFrame,
+    OutputTransportMessageFrame,
+    OutputTransportMessageUrgentFrame,
+)
 from pipecat.serializers.base_serializer import FrameSerializer
 
 GIRIS_HZ = 16000
@@ -38,3 +47,33 @@ class TarayiciSerializer(FrameSerializer):
             if ses:
                 return InputAudioRawFrame(audio=ses, num_channels=1, sample_rate=self._sample_rate)
         return None  # metin mesajları (ör. ping) yok sayılır
+
+
+class MetinSerializer(FrameSerializer):
+    """Yazılı test görüşmesi (sesi yok):
+    tarayıcı → sunucu : {"tur": "mesaj", "metin": "..."} = kullanıcının yazdığı
+    sunucu → tarayıcı : {"tur": "parca", "metin": "..."} cevap akarken, {"tur": "son"} cevap bitince
+    """
+
+    def __init__(self, gelen: Callable[[str], None] | None = None):
+        super().__init__()
+        self._gelen = gelen
+
+    async def serialize(self, frame: Frame) -> str | bytes | None:
+        if isinstance(frame, (OutputTransportMessageFrame, OutputTransportMessageUrgentFrame)):
+            return json.dumps(frame.message, ensure_ascii=False)
+        return None
+
+    async def deserialize(self, data: str | bytes) -> Frame | None:
+        if not isinstance(data, str):
+            return None
+        try:
+            mesaj = json.loads(data)
+        except ValueError:
+            return None
+        metin = str(mesaj.get("metin") or "").strip()[:2000] if isinstance(mesaj, dict) else ""
+        if mesaj.get("tur") != "mesaj" or not metin:
+            return None
+        if self._gelen:
+            self._gelen(metin)
+        return LLMMessagesAppendFrame(messages=[{"role": "user", "content": metin}], run_llm=True)

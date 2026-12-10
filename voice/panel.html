@@ -159,8 +159,10 @@
   .kirmizi { background: var(--bad); color: #fff; }
 
   /* agentlar */
-  .ag-duzen { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; }
+  .ag-duzen { display: grid; grid-template-columns: 240px minmax(0, 1fr) 390px; gap: 18px; align-items: start; }
+  @media (max-width: 1360px) { .ag-duzen { grid-template-columns: 240px minmax(0, 1fr); } .test-kart { grid-column: 1 / -1; position: static !important; max-height: none !important; } }
   @media (max-width: 980px) { .ag-duzen { grid-template-columns: 1fr; } }
+  main:has(#sekme-agentlar:not(.gizli)) { max-width: 1760px; }
   .ag-duzen > * { min-width: 0; }
   .ag-liste { display: grid; gap: 6px; padding: 10px; }
   .ag-oge { text-align: left; width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; display: grid; gap: 3px; font-weight: 450; cursor: pointer; }
@@ -170,8 +172,9 @@
   .ag-oge small { color: var(--muted); font-size: 12px; }
   .ag-oge.kapali { opacity: .6; }
   .ag-ust { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .ag-govde { display: grid; grid-template-columns: 1fr 300px; gap: 18px; padding: 16px; }
-  @media (max-width: 1200px) { .ag-govde { grid-template-columns: 1fr; } }
+  #agForm { container-type: inline-size; }
+  .ag-govde { display: grid; grid-template-columns: 1fr; gap: 18px; padding: 16px; }
+  @container (min-width: 780px) { .ag-govde { grid-template-columns: 1fr 280px; } }
   .ag-govde > * { min-width: 0; }
   textarea.kisilik { min-height: 340px; font: 13px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; }
   .yardim { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
@@ -184,6 +187,29 @@
   .surumler { display: grid; gap: 6px; }
   .surum { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 7px 9px; border-radius: 8px; background: var(--bg); font-size: 12px; }
   .surum span { color: var(--muted); }
+  /* test alanı */
+  .test-kart { position: sticky; top: 72px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; }
+  .test-kart .icerik { padding: 12px 14px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
+  .test-kart .secim { margin: 0; }
+  .test-kart label { margin: 0 0 4px; }
+  .test-satir { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .test-satir > * { flex: 1; }
+  .test-uyari { font-size: 12px; color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 6px 9px; }
+  .test-cubuk { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .test-cubuk .durum { font-size: 13px; font-weight: 600; flex: 1 1 100%; }
+  .test-kaydir { flex: 1; min-height: 260px; overflow-y: auto; }
+  .test-dokum { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .test-dokum .balon { max-width: 90%; font-size: 13px; }
+  .balon.akiyor { opacity: .75; }
+  .test-mesaj { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+  .test-mesaj input { flex: 1; }
+  .test-sonuc { padding: 12px 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; font-size: 13px; }
+  .test-sonuc p { margin: 0; }
+  .test-gecmis { padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+  .test-gecmis summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .test-gecmis button { display: flex; justify-content: space-between; width: 100%; gap: 8px; text-align: left; background: none; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 7px 2px; font-size: 12px; font-weight: 450; }
+  .test-gecmis button:hover { background: var(--hover); }
+  .test-gecmis span { color: var(--muted); white-space: nowrap; }
   .salt-okunur-not { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 16px 16px 0; }
 
   dialog { 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 0; width: min(380px, calc(100% - 32px)); }
@@ -323,7 +349,6 @@
             <span id="agBaslik">Agent</span>
             <span class="ag-ust">
               <span id="agRozetler"></span>
-              <button class="ikincil" type="button" id="agDene">Tarayıcıda dene</button>
               <button class="ikincil" type="button" id="agVarsayilan">Varsayılan yap</button>
               <button class="ikincil" type="button" id="agDurum">Kapat</button>
             </span>
@@ -366,6 +391,43 @@
             </div>
           </div>
         </form>
+
+        <aside class="kart test-kart" id="testKart" aria-label="Agent testi">
+          <div class="kart-baslik">Test <span id="tRozet" class="rozet gizli"></span></div>
+          <div class="icerik">
+            <div class="secim" role="tablist" aria-label="Test türü">
+              <button type="button" class="secili" data-tmod="ses" role="tab">🎙️ Sesli</button>
+              <button type="button" data-tmod="metin" role="tab">⌨️ Yazılı</button>
+            </div>
+            <div class="test-satir">
+              <div><label for="tSenaryo">Senaryo</label>
+                <select id="tSenaryo">
+                  <option value="alarmsiz">Alarmsız görüşme</option>
+                  <option value="alarm">Örnek alarm (Backend 5xx)</option>
+                  <option value="kriz">Kriz hattı daveti (örnek arıza)</option>
+                </select></div>
+            </div>
+            <label class="onay" style="margin:0"><input type="checkbox" id="tAraclar" checked> Araçlar açık (MCP)</label>
+            <div class="test-uyari" id="tAracUyari">Araçlar gerçek sistemlerde çalışır: Purpleline yazma araçları (nöbet devri, arıza açma, kişi arama) gerçek işlem yapar.</div>
+            <button class="birincil" type="button" id="tBasla">Testi başlat</button>
+            <div class="test-cubuk gizli" id="tCubuk">
+              <span class="durum" id="tDurum">Bağlanıyor…</span>
+              <div class="duzey" id="tDuzeyKap" title="Mikrofon düzeyi"><i id="tDuzey"></i></div>
+              <button class="ikincil" type="button" id="tSessiz">Sessize al</button>
+              <button class="kirmizi" type="button" id="tBitir">Bitir</button>
+            </div>
+            <div id="tHata" class="hata gizli" style="margin:0"></div>
+          </div>
+          <div class="test-kaydir" id="tKaydir">
+            <div class="test-dokum" id="tDokum" aria-live="polite"><div class="bos">Formdaki ayarlarla deneme görüşmesi yapın. Kaydetmeden de deneyebilirsiniz; testler Canlı ekrana ve Geçmiş'e karışmaz.</div></div>
+            <div class="test-sonuc gizli" id="tSonuc"></div>
+          </div>
+          <form class="test-mesaj gizli" id="tMesajForm" autocomplete="off">
+            <input id="tMesaj" maxlength="2000" placeholder="Mesajınızı yazın…" aria-label="Mesaj">
+            <button class="birincil" type="submit">Gönder</button>
+          </form>
+          <details class="test-gecmis" id="tGecmisKap"><summary>Bu agent'ın son testleri</summary><div id="tGecmis"></div></details>
+        </aside>
       </div>
     </section>
 
@@ -517,7 +579,11 @@
     if (ad === "canli") { canliYenile(); zamanlayicilar.canli = setInterval(canliYenile, 2000); }
     if (ad === "gecmis") { gecmisYenile(); zamanlayicilar.gecmis = setInterval(gecmisYenile, 15000); }
     if (ad === "kullanicilar") kullanicilariYenile();
-    if (ad === "agentlar") agentlariYenile();
+    if (ad === "agentlar") {
+      // Kaydedilmemiş değişiklik ya da süren test varsa form yeniden yüklenmez (taslak kaybolmasın)
+      if (secenekler && (testSuruyor() || (yonetici() && taslakMi()))) agentSeciminiYenile().then(() => agentListesiCiz(seciliAgent && seciliAgent.id));
+      else agentlariYenile();
+    }
   }
   $("nav").addEventListener("click", (e) => { const b = e.target.closest("button[data-sekme]"); if (b) sekmeyeGec(b.dataset.sekme); });
   $("tumunuGor").addEventListener("click", () => sekmeyeGec("gecmis"));
@@ -607,7 +673,9 @@
 
   // ------------------------------------------------ tarayıcıdan görüşme (WebSocket ses)
   let web = null; // { id, ws, ctx, akis, isleyici, sonraki, kaynaklar, sessiz }
-  async function webGorusmeBaslat(govde) {
+  // ui: görüşmenin denetim öğeleri (varsayılan: ayrıntı çekmecesi; agent testi kendi öğelerini verir)
+  const CEKMECE_UI = () => ({ durum: $("webDurum"), duzey: $("webDuzey"), bitir: $("webBitir"), sessiz: $("webSessiz") });
+  async function webGorusmeBaslat(govde, sec = {}) {
     if (web) throw new Error("Zaten süren bir tarayıcı görüşmeniz var.");
     if (!navigator.mediaDevices || !window.AudioWorkletNode) throw new Error("Bu tarayıcı mikrofonla görüşmeyi desteklemiyor.");
     let akis;
@@ -617,23 +685,25 @@
     const ctx = new AudioContext();
     try {
       await ctx.audioWorklet.addModule("/panel/panel_ses.js");
-      const a = await api("/api/v1/web-gorusmeler", { method: "POST", body: JSON.stringify(govde) });
-      const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + a.ses_yolu);
+      const a = await api(sec.uc || "/api/v1/web-gorusmeler", { method: "POST", body: JSON.stringify(govde) });
+      const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + (a.ses_yolu || a.yol));
+      const ui = sec.ui || CEKMECE_UI();
       ws.binaryType = "arraybuffer";
       const kaynak = ctx.createMediaStreamSource(akis);
       const isleyici = new AudioWorkletNode(ctx, "mikrofon-isleyici");
       kaynak.connect(isleyici);
-      web = { id: a.gorusme_id, ws, ctx, akis, isleyici, sonraki: 0, kaynaklar: new Set(), sessiz: false };
+      web = { id: a.gorusme_id, ws, ctx, akis, isleyici, sonraki: 0, kaynaklar: new Set(), sessiz: false, ui, bitince: sec.bitince };
       isleyici.port.onmessage = (m) => {
         if (!web || web.ws.readyState !== WebSocket.OPEN) return;
-        $("webDuzey").style.width = Math.min(100, Math.round((web.sessiz ? 0 : m.data.duzey) * 400)) + "%";
+        web.ui.duzey.style.width = Math.min(100, Math.round((web.sessiz ? 0 : m.data.duzey) * 400)) + "%";
         if (!web.sessiz) web.ws.send(m.data.ses);
       };
-      ws.onopen = () => { $("webDurum").textContent = "🎙️ Bağlandı, konuşabilirsiniz"; };
+      ws.onopen = () => { ui.durum.textContent = "🎙️ Bağlandı, konuşabilirsiniz"; };
       ws.onmessage = (m) => typeof m.data === "string" ? webKomut(m.data) : webSesCal(m.data);
       ws.onclose = () => webKapat("Görüşme bitti");
       ws.onerror = () => webKapat("Bağlantı kesildi");
-      canliYenile(); ozetYenile(); cekmeceAc(a.gorusme_id);
+      if (!sec.ui) { canliYenile(); ozetYenile(); cekmeceAc(a.gorusme_id); }
+      return a;
     } catch (err) {
       akis.getTracks().forEach((t) => t.stop()); ctx.close(); web = null;
       throw err;
@@ -667,16 +737,18 @@
     w.akis.getTracks().forEach((t) => t.stop());
     setTimeout(() => w.ctx.close(), 1500); // son cümle çalınabilsin
     if (w.ws.readyState <= WebSocket.OPEN) w.ws.close();
-    $("webDurum").textContent = mesaj + " · değerlendiriliyor…"; $("webDuzey").style.width = "0";
-    $("webBitir").disabled = true; $("webSessiz").disabled = true;
+    w.ui.durum.textContent = mesaj + " · değerlendiriliyor…"; w.ui.duzey.style.width = "0";
+    w.ui.bitir.disabled = true; w.ui.sessiz.disabled = true;
+    if (w.bitince) w.bitince();
   }
-  $("webBitir").addEventListener("click", () => webKapat("Görüşmeyi bitirdiniz"));
-  $("webSessiz").addEventListener("click", () => {
+  function webSessizDegistir() {
     if (!web) return;
     web.sessiz = !web.sessiz;
-    $("webSessiz").textContent = web.sessiz ? "Sesi aç" : "Sessize al";
-    $("webDurum").textContent = web.sessiz ? "🔇 Mikrofon kapalı" : "🎙️ Bağlandı, konuşabilirsiniz";
-  });
+    web.ui.sessiz.textContent = web.sessiz ? "Sesi aç" : "Sessize al";
+    web.ui.durum.textContent = web.sessiz ? "🔇 Mikrofon kapalı" : "🎙️ Bağlandı, konuşabilirsiniz";
+  }
+  $("webBitir").addEventListener("click", () => webKapat("Görüşmeyi bitirdiniz"));
+  $("webSessiz").addEventListener("click", webSessizDegistir);
   window.addEventListener("beforeunload", () => webKapat("Sayfa kapandı"));
 
   // ------------------------------------------------ geçmiş
@@ -799,7 +871,10 @@
         el("b", {}, a.ad, a.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : !a.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : null),
         el("small", { text: (a.aciklama || "Açıklama yok") }),
         el("small", { text: modelAdi(a.model) + " · " + sesAdi(a.ses) + " · sürüm " + a.surum }));
-      b.addEventListener("click", () => { agentListesiCiz(a.id); agentAc(a.id); });
+      b.addEventListener("click", () => {
+        if (testSuruyor()) return hataYaz($("tHata"), "Agent değiştirmeden önce süren testi bitirin.");
+        agentListesiCiz(a.id); agentAc(a.id);
+      });
       return b;
     }));
     if (!agentlar.length) $("agListe").append(el("div", { class: "bos", text: "Henüz agent yok." }));
@@ -841,7 +916,11 @@
     goster($("agKaydet"), duzenler); $("agKaydet").textContent = yeni ? "Agent'ı oluştur" : "Kaydet (hemen geçerli olur)";
     goster($("agVarsayilan"), duzenler && !yeni && !a.varsayilan && a.aktif);
     goster($("agDurum"), duzenler && !yeni && !a.varsayilan); $("agDurum").textContent = a.aktif ? "Kapat" : "Aç";
-    goster($("agDene"), !yeni && a.aktif);
+    testRozetiYenile(); testGecmisiYenile();
+    if (!testSuruyor()) { // başka agent'a geçildi: önceki testin dökümü kalmasın
+      test = null; testSon = null; testArayuzu("bos"); goster($("tSonuc"), false); hataYaz($("tHata"), "");
+      $("tDokum").replaceChildren(el("div", { class: "bos", text: "Formdaki ayarlarla deneme görüşmesi yapın. Kaydetmeden de deneyebilirsiniz; testler Canlı ekrana ve Geçmiş'e karışmaz." }));
+    }
     goster($("agSurumKap"), !yeni);
     $("agSurumler").replaceChildren(...(a.surumler || []).map((v) => {
       const geri = v.surum !== a.surum && duzenler ? el("button", { type: "button", class: "ikincil", text: "Geri dön" }) : null;
@@ -877,18 +956,37 @@
 
   $("agYeni").addEventListener("click", () => {
     if (!yonetici()) return hataYaz($("agHata"), "Yeni agent'ı yalnızca yöneticiler oluşturabilir.");
+    if (testSuruyor()) return hataYaz($("tHata"), "Yeni agent'a geçmeden önce süren testi bitirin.");
     yeniAgentFormu();
   });
 
-  $("agForm").addEventListener("submit", async (e) => {
-    e.preventDefault(); hataYaz($("agHata"), ""); hataYaz($("agBilgi"), "");
-    const veri = {
+  function formVerisi() {
+    return {
       ad: $("agAd").value.trim(), isim: $("agIsim").value.trim(), aciklama: $("agAciklama").value.trim() || null,
       selamlama: $("agSelamlama").value.trim(), kisilik: $("agKisilik").value, model: $("agModel").value,
       ses: $("agSes").value, hiz: $("agHiz").value.trim() || null, mcp_ops: $("agOps").checked,
       mcp_purpleline: $("agPurpleline").checked, araclar: $("agTumAraclar").checked ? null : [...seciliAraclar],
-      not: $("agNot").value.trim() || null,
     };
+  }
+  // Formda kaydedilmemiş değişiklik var mı (test alanındaki "taslak" rozeti için)
+  function taslakMi() {
+    if (!seciliAgent) return true;
+    const f = formVerisi(), k = seciliAgent;
+    const ayni = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+    return !["ad", "isim", "aciklama", "selamlama", "kisilik", "model", "ses", "hiz", "mcp_ops", "mcp_purpleline"].every((x) => ayni(f[x], k[x]))
+      || !ayni(f.araclar && [...f.araclar].sort(), k.araclar && [...k.araclar].sort());
+  }
+  function testRozetiYenile() {
+    const r = $("tRozet"), taslak = yonetici() && taslakMi();
+    r.textContent = !seciliAgent ? "Kaydedilmemiş yeni agent" : taslak ? "Kaydedilmemiş değişikliklerle" : "Sürüm " + seciliAgent.surum;
+    r.className = "rozet " + (taslak ? "r-warn" : "r-acc");
+  }
+  $("agForm").addEventListener("input", testRozetiYenile);
+  $("agForm").addEventListener("change", testRozetiYenile);
+
+  $("agForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); hataYaz($("agHata"), ""); hataYaz($("agBilgi"), "");
+    const veri = { ...formVerisi(), not: $("agNot").value.trim() || null };
     const yeni = !seciliAgent, onceki = seciliAgent && seciliAgent.surum;
     const btn = $("agKaydet"); btn.disabled = true;
     try {
@@ -922,12 +1020,159 @@
     try { await api("/api/v1/agentlar/" + seciliAgent.id + "/durum", { method: "POST", body: JSON.stringify({ aktif }) }); await agentlariYenile(seciliAgent.id); }
     catch (err) { hataYaz($("agHata"), err.message); }
   });
-  $("agDene").addEventListener("click", async () => {
-    if (!seciliAgent) return;
-    hataYaz($("agHata"), "");
-    try { await webGorusmeBaslat({ agent_id: seciliAgent.id }); }
-    catch (err) { hataYaz($("agHata"), err.message); }
+  // ------------------------------------------------ agent testi
+  let tMod = "ses", test = null; // test: { id, mod, ws, bitti, agentAdi, bekleyen }
+  const TEST_UI = () => ({ durum: $("tDurum"), duzey: $("tDuzey"), bitir: $("tBitir"), sessiz: $("tSessiz") });
+  $("testKart").querySelector(".secim").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-tmod]"); if (!b || test && !test.bitti) return;
+    tMod = b.dataset.tmod;
+    for (const x of $("testKart").querySelectorAll("button[data-tmod]")) x.classList.toggle("secili", x === b);
   });
+  $("tAraclar").addEventListener("change", () => goster($("tAracUyari"), $("tAraclar").checked));
+  const testSuruyor = () => !!(test && !test.bitti);
+
+  function testArayuzu(durum) { // "bos" | "suruyor" | "bitti"
+    const suruyor = durum === "suruyor";
+    goster($("tBasla"), !suruyor); goster($("tCubuk"), suruyor);
+    goster($("tDuzeyKap"), suruyor && tMod === "ses"); goster($("tSessiz"), suruyor && tMod === "ses");
+    goster($("tMesajForm"), suruyor && tMod === "metin");
+    $("tBitir").disabled = false; $("tSessiz").disabled = false; $("tSessiz").textContent = "Sessize al";
+    for (const e of [$("tSenaryo"), $("tAraclar")]) e.disabled = suruyor;
+    $("tBasla").textContent = durum === "bitti" ? "Yeniden test et" : "Testi başlat";
+  }
+
+  $("tBasla").addEventListener("click", async () => {
+    hataYaz($("tHata"), "");
+    if (web) return hataYaz($("tHata"), "Süren bir tarayıcı görüşmeniz var; önce onu bitirin.");
+    const govde = { senaryo: $("tSenaryo").value, mod: tMod, araclar: $("tAraclar").checked };
+    if (seciliAgent) govde.agent_id = seciliAgent.id;
+    if (yonetici()) {
+      govde.taslak = formVerisi();
+      if (govde.taslak.ad.length < 2) govde.taslak.ad = "Yeni agent";
+    } else if (!seciliAgent) return;
+    $("tBasla").disabled = true;
+    $("tDokum").replaceChildren(el("div", { class: "bos", text: "Bağlanıyor…" }));
+    goster($("tSonuc"), false); $("tSonuc").replaceChildren();
+    test = { id: null, mod: tMod, bitti: false, agentAdi: (govde.taslak && govde.taslak.ad) || (seciliAgent && seciliAgent.ad) || "SERA", bekleyen: { kullanici: [], parca: "", sonBekleniyor: false } };
+    testArayuzu("suruyor"); $("tDurum").textContent = "Bağlanıyor…";
+    try {
+      let a;
+      if (tMod === "ses") {
+        a = await webGorusmeBaslat(govde, { uc: "/api/v1/test-gorusmeleri", ui: TEST_UI(), bitince: () => { if (test) test.kapandi = true; } });
+      } else {
+        a = await api("/api/v1/test-gorusmeleri", { method: "POST", body: JSON.stringify(govde) });
+        metinBaglan(a);
+      }
+      test.id = a.gorusme_id;
+      clearInterval(zamanlayicilar.test); testYenile(); zamanlayicilar.test = setInterval(testYenile, 700);
+    } catch (err) {
+      test = null; testArayuzu("bos"); hataYaz($("tHata"), err.message);
+      $("tDokum").replaceChildren();
+    } finally { $("tBasla").disabled = false; }
+  });
+
+  function metinBaglan(a) {
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + a.yol);
+    test.ws = ws;
+    ws.onopen = () => { $("tDurum").textContent = "⌨️ Bağlandı, yazabilirsiniz"; $("tMesaj").focus(); };
+    ws.onmessage = (m) => {
+      let v; try { v = JSON.parse(m.data); } catch { return; }
+      if (!test) return;
+      if (v.tur === "parca") { test.bekleyen.parca += v.metin; testDokumCiz(); }
+      if (v.tur === "son") test.bekleyen.sonBekleniyor = true;
+    };
+    ws.onclose = () => { if (test && test.ws === ws) { test.kapandi = true; $("tDurum").textContent = "Görüşme bitti · değerlendiriliyor…"; goster($("tMesajForm"), false); $("tBitir").disabled = true; } };
+  }
+  $("tMesajForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const metin = $("tMesaj").value.trim();
+    if (!metin || !test || !test.ws || test.ws.readyState !== WebSocket.OPEN) return;
+    test.ws.send(JSON.stringify({ tur: "mesaj", metin }));
+    test.bekleyen.kullanici.push(metin); test.bekleyen.parca = ""; test.bekleyen.sonBekleniyor = false;
+    $("tMesaj").value = ""; testDokumCiz();
+  });
+  $("tBitir").addEventListener("click", () => {
+    if (!test) return;
+    if (test.mod === "ses") webKapat("Testi bitirdiniz");
+    else if (test.ws) { test.ws.close(); }
+  });
+  $("tSessiz").addEventListener("click", webSessizDegistir);
+
+  let testSon = null; // son gelen görüşme görünümü
+  async function testYenile() {
+    if (!test || !test.id) return;
+    const id = test.id; let a;
+    try { a = await api("/api/v1/aramalar/" + encodeURIComponent(id) + "?dokum=true"); } catch { return; }
+    if (!test || test.id !== id) return;
+    testSon = a;
+    // Metin modunda: sunucu dökümüne geçen satırları bekleyenlerden düş
+    const satirlar = (a.dokum || []).filter((s) => s.konusan !== "Araç");
+    const kul = satirlar.filter((s) => s.konusan === "Kullanıcı").map((s) => s.metin);
+    test.bekleyen.kullanici = test.bekleyen.kullanici.filter((m) => !kul.includes(m));
+    if (test.bekleyen.sonBekleniyor && satirlar.length && satirlar[satirlar.length - 1].konusan === "SERA") { test.bekleyen.parca = ""; test.bekleyen.sonBekleniyor = false; }
+    testDokumCiz();
+    if (a.durum === "bitti") {
+      clearInterval(zamanlayicilar.test);
+      test.bitti = true; testArayuzu("bitti"); goster($("tCubuk"), false);
+      testSonucu(a); testGecmisiYenile();
+    } else if (a.durum === "degerlendiriliyor" || test.kapandi) {
+      $("tDurum").textContent = "Görüşme bitti · değerlendiriliyor…";
+    }
+  }
+
+  function testDokumCiz(a = testSon) {
+    if (!test) return;
+    const kutu = $("tDokum"), kap = $("tKaydir"), altta = kap.scrollHeight - kap.scrollTop - kap.clientHeight < 80;
+    const satirlar = (a && a.gorusme_id === test.id ? a.dokum || [] : []).filter((s) => s.konusan !== "Araç");
+    const ad = test.agentAdi;
+    const ogeler = satirlar.map((s) => {
+      if (s.konusan === "Araç çağrısı") return el("div", { class: "balon b-arac", text: "🔧 " + s.metin });
+      const asistan = s.konusan === "SERA";
+      return el("div", { class: "balon " + (asistan ? "b-sera" : "b-kullanici") }, el("span", { class: "kim", text: asistan ? ad : s.konusan }), s.metin);
+    });
+    for (const m of test.bekleyen.kullanici) ogeler.push(el("div", { class: "balon b-kullanici akiyor" }, el("span", { class: "kim", text: "Kullanıcı" }), m));
+    if (test.bekleyen.parca) ogeler.push(el("div", { class: "balon b-sera akiyor" }, el("span", { class: "kim", text: ad }), test.bekleyen.parca));
+    if (!ogeler.length) ogeler.push(el("div", { class: "bos", text: test.mod === "ses" ? "Bağlanınca konuşma burada akacak…" : "Bağlanıyor…" }));
+    kutu.replaceChildren(...ogeler);
+    if (altta) kap.scrollTop = kap.scrollHeight;
+  }
+
+  function testSonucu(a) {
+    const s = $("tSonuc"); s.replaceChildren(); goster(s, true);
+    const an = a.analiz || {}, m = a.maliyet || {};
+    if (an.ozet) s.append(el("p", {}, el("b", { text: "Özet: " }), an.ozet));
+    const [kararAd] = KARAR[a.karar] || [a.karar || "–"];
+    s.append(el("div", { class: "ozellikler" },
+      el("div", { class: "ozellik" }, el("span", { text: "Karar" }), el("b", { text: kararAd })),
+      el("div", { class: "ozellik" }, el("span", { text: "Süre" }), el("b", { text: sure(a.sure_sn) })),
+      el("div", { class: "ozellik" }, el("span", { text: "Maliyet" }), el("b", { text: usd(m.toplam) }))));
+    if ((a.kullanilan_araclar || []).length) s.append(el("p", {}, el("b", { text: "Araçlar: " }), a.kullanilan_araclar.join(", ")));
+    requestAnimationFrame(() => { $("tKaydir").scrollTop = $("tKaydir").scrollHeight; });
+    const kalemler = Object.entries(m.kalemler || {});
+    if (kalemler.length) s.append(el("details", {}, el("summary", { text: "Maliyet ayrıntısı" }),
+      el("table", { class: "maliyet" }, el("tbody", {}, ...kalemler.map(([k, v]) => el("tr", {}, el("td", { text: k }), el("td", { class: "sag", text: usd(v) })))))));
+  }
+
+  async function testGecmisiYenile() {
+    const kutu = $("tGecmis");
+    if (!seciliAgent) { kutu.replaceChildren(el("div", { class: "yardim", text: "Kaydedilmemiş agent'ın test geçmişi yok." })); return; }
+    let liste; try { liste = await api("/api/v1/agentlar/" + seciliAgent.id + "/testler"); } catch { return; }
+    if (!liste.length) { kutu.replaceChildren(el("div", { class: "yardim", text: "Henüz test yok." })); return; }
+    kutu.replaceChildren(...liste.map((a) => {
+      const b = el("button", { type: "button" },
+        el("b", { text: tarihSaat(a.olusturma) + " · " + (a.telefon || "").replace("Test · ", "") }),
+        el("span", { text: (a.agent && a.agent.surum ? "s" + a.agent.surum : "taslak") + " · " + (a.durum === "bitti" ? sure(a.sure_sn) : durumAdi(a.durum)) }));
+      b.addEventListener("click", () => testGoster(a.gorusme_id));
+      return b;
+    }));
+  }
+  async function testGoster(id) {
+    if (testSuruyor()) return hataYaz($("tHata"), "Önce süren testi bitirin.");
+    let a; try { a = await api("/api/v1/aramalar/" + encodeURIComponent(id) + "?dokum=true"); } catch (err) { return hataYaz($("tHata"), err.message); }
+    test = { id, mod: "ses", bitti: true, agentAdi: (a.agent && a.agent.ad !== "Taslak" ? a.agent.ad : (seciliAgent && seciliAgent.ad) || "SERA"), bekleyen: { kullanici: [], parca: "" } };
+    testSon = a; testDokumCiz(a); testArayuzu("bitti");
+    if (a.durum === "bitti") testSonucu(a); else goster($("tSonuc"), false);
+  }
 
   // ------------------------------------------------ kullanıcılar (yönetici)
   async function kullanicilariYenile() {

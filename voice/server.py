@@ -21,7 +21,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import aiohttp
 import uvicorn
@@ -40,13 +40,14 @@ from twilio.rest import Client as TwilioClient
 from twilio.twiml.voice_response import Connect, Dial, VoiceResponse
 
 import agentler
-from agentler import agent_sec, varsayilani_hazirla
+from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
 from analiz import webhooka_gonder
 from bot import anahtarlari_kontrol_et, ayar, run_bot
-from db import Arama, OturumYapici, oturum_al, simdi, utc
+from db import Agent, Arama, OturumYapici, oturum_al, simdi, utc
 from kimlik import Kimlik, kimlik
 from kimlik import yonlendirici as kimlik_yonlendirici
-from tarayici import TarayiciSerializer
+from prompts import TEST_ALARMI
+from tarayici import MetinSerializer, TarayiciSerializer
 
 # Süren aramaların bellekteki çalışma bilgisi (gizli ses adresi, canlı döküm). Kalıcı her şey veritabanında.
 CANLI: dict[str, dict[str, Any]] = {}
@@ -155,7 +156,7 @@ def gorunum(a: Arama, dokum: bool = False) -> dict[str, Any]:
         "agent": (
             {"id": a.agent_id, "ad": a.agent.ad if a.agent else "(silinmiş)", "surum": a.agent_surum}
             if a.agent_id
-            else None
+            else ({"id": None, "ad": "Taslak", "surum": None} if a.kaynak == "test" else None)
         ),
     }
     if dokum:
@@ -210,7 +211,7 @@ async def sonuclandir(gid: str) -> None:
     if tur == "kriz":
         if kriz_bildirimi and bildirim_url:
             await kriz_bildir(bildirim_url, gid, *kriz_bildirimi)
-    else:
+    elif gorunus["kaynak"] != "test":  # test görüşmeleri dışarıya (n8n) bildirilmez
         await webhooka_gonder(gorunus)
 
 
@@ -470,7 +471,7 @@ async def kriz_hat_islemi(
 async def arama_listesi(
     durum: str = Query(default="tumu", pattern="^(tumu|aktif|bitti)$"),
     karar: str | None = Query(default=None, max_length=24),
-    kaynak: str | None = Query(default=None, pattern="^(panel|api|web)$"),
+    kaynak: str | None = Query(default=None, pattern="^(panel|api|web|test)$"),
     sayfa: int = Query(default=1, ge=1),
     adet: int = Query(default=25, ge=1, le=100),
     k: Kimlik = Depends(kimlik),
@@ -484,8 +485,8 @@ async def arama_listesi(
         sorgu = sorgu.where(Arama.durum == "bitti")
     if karar:
         sorgu = sorgu.where(Arama.karar == karar)
-    if kaynak:
-        sorgu = sorgu.where(Arama.kaynak == kaynak)
+    # Agent ekranındaki test görüşmeleri canlı ekrana ve geçmişe karışmaz (yalnızca kaynak=test ile)
+    sorgu = sorgu.where(Arama.kaynak == kaynak) if kaynak else sorgu.where(Arama.kaynak != "test")
     toplam = await s.scalar(select(func.count()).select_from(sorgu.subquery()))
     satirlar = await s.scalars(sorgu.order_by(Arama.olusturma.desc()).offset((sayfa - 1) * adet).limit(adet))
     return {"toplam": toplam, "sayfa": sayfa, "adet": adet, "aramalar": [gorunum(a) for a in satirlar]}
@@ -505,8 +506,9 @@ async def ozet(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
     """Panelin üst şeridi: süren aramalar, bugün ve son 30 gün."""
     bugun = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
     otuz_gun = bugun - timedelta(days=30)
-    aktif = await s.scalar(select(func.count()).where(Arama.durum != "bitti"))
-    son = list(await s.scalars(select(Arama).where(Arama.olusturma >= otuz_gun)))
+    gercek = Arama.kaynak != "test"
+    aktif = await s.scalar(select(func.count()).where(Arama.durum != "bitti", gercek))
+    son = list(await s.scalars(select(Arama).where(Arama.olusturma >= otuz_gun, gercek)))
     bugunku = [a for a in son if utc(a.olusturma) >= bugun]
 
     def toplam_maliyet(liste: list[Arama]) -> float:
@@ -568,8 +570,8 @@ async def web_gorusme_baslat(
     return {**gorunum(await arama_getir(a.id)), "ses_yolu": f"/ws/web/{a.id}/{gizli}"}
 
 
-@app.websocket("/ws/web/{gid}/{gizli}")
-async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
+async def tarayici_akisi_dogrula(websocket: WebSocket, gid: str, gizli: str) -> dict | None:
+    """Panelden açılan tek kullanımlık WebSocket: gizli anahtar ve kaynak (Origin) doğrulanır."""
     calisma = CANLI.get(gid)
     origin = websocket.headers.get("origin", "")
     yerel = origin.startswith(("http://localhost", "http://127.0.0.1")) and not genel_adres().startswith(
@@ -581,10 +583,17 @@ async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
         or not hmac.compare_digest(gizli.encode(), calisma["gizli"].encode())
         or not (origin == genel_adres() or yerel)
     ):
-        logger.warning("Web ses akışı reddedildi: {}", gid[:8])
+        logger.warning("Tarayıcı akışı reddedildi: {}", gid[:8])
         await websocket.close(code=4003)
-        return
+        return None
     calisma["ws_baglandi"] = True  # tek kullanımlık
+    return calisma
+
+
+@app.websocket("/ws/web/{gid}/{gizli}")
+async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
+    if not (calisma := await tarayici_akisi_dogrula(websocket, gid, gizli)):
+        return
     a = await arama_getir(gid)
     await websocket.accept()
     transport = FastAPIWebsocketTransport(
@@ -614,6 +623,139 @@ async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
             webhook=False,
             olay=canli_yaz,
             agent=calisma.get("agent"),
+            kriz=a.kriz if a.tur == "kriz" else None,
+            kriz_durum=calisma.setdefault("kriz_durum", {}),
+        )
+    finally:
+        await sonuclandir(gid)
+
+
+# ---------------------------------------------------------------- agent testi (agent ekranından)
+
+TEST_KRIZI = {
+    "baslik": "Ödeme servisi yanıt vermiyor",
+    "onem": "kritik",
+    "ozet": "Son on dakikadır ödemelerin yarısı zaman aşımına düşüyor; kriz hattında ekip toplanıyor.",
+    "yonetici": "Test Yöneticisi",
+    "rol": "backend",
+}
+
+
+class TestIstegi(BaseModel):
+    agent_id: int | None = None
+    taslak: AgentGirdi | None = Field(default=None, description="Kaydedilmemiş hali denemek için (yönetici)")
+    senaryo: Literal["alarmsiz", "alarm", "kriz"] = "alarmsiz"
+    mod: Literal["ses", "metin"] = "ses"
+    araclar: bool = Field(default=True, description="False: MCP araçları kapalı (yalnızca konuşma)")
+
+
+@app.post("/api/v1/test-gorusmeleri", status_code=201)
+async def test_gorusmesi(
+    istek: TestIstegi, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    """Agent ekranından deneme görüşmesi (sesli ya da yazılı). Canlı ekrana, geçmişe, özete ve
+    n8n'e karışmaz; agent'ın test geçmişinde görünür."""
+    if not k.kullanici:
+        raise HTTPException(status_code=403, detail="Test görüşmesi yalnızca panel kullanıcılarına açık")
+    kayitli = await s.get(Agent, istek.agent_id) if istek.agent_id is not None else None
+    if istek.agent_id is not None and not kayitli:
+        raise HTTPException(status_code=404, detail="Agent bulunamadı")
+    if istek.taslak:
+        if k.kullanici.rol != "yonetici":
+            raise HTTPException(status_code=403, detail="Kaydedilmemiş hali yalnızca yöneticiler deneyebilir")
+        taslak = {x: getattr(istek.taslak, x) for x in ALANLAR}
+        ayni = kayitli is not None and all(getattr(kayitli, x) == taslak[x] for x in ALANLAR)
+        agent = {"id": kayitli.id if kayitli else None, "surum": kayitli.surum if ayni else None, **taslak}
+    elif kayitli:
+        agent = anlik_goruntu(kayitli)
+    else:
+        agent = await agent_sec(s, None)
+    if not istek.araclar:
+        agent = {**agent, "mcp_ops": False, "mcp_purpleline": False}
+    kriz = TEST_KRIZI if istek.senaryo == "kriz" else None
+    a = Arama(
+        kaynak="test",
+        baslatan_id=k.kullanici.id,
+        telefon_maskeli="Test · " + ("yazılı" if istek.mod == "metin" else "sesli"),
+        agent_id=agent["id"],
+        agent_surum=agent["surum"],
+        tur="kriz" if kriz else "alarm",
+        oda="test" if kriz else None,
+        kriz=kriz,
+        alarm=(
+            {"ad": f"Kriz hattı: {kriz['baslik']}", "onem": kriz["onem"], "detay": kriz["ozet"]}
+            if kriz
+            else dict(TEST_ALARMI)
+            if istek.senaryo == "alarm"
+            else None
+        ),
+    )
+    s.add(a)
+    await s.commit()
+    gizli = secrets.token_urlsafe(24)
+    CANLI[a.id] = {"gizli": gizli, "ws_baglandi": False, "canli": [], "agent": agent}
+    asyncio.create_task(web_baglanmazsa_kapat(a.id))
+    logger.info(
+        "🧪 Test görüşmesi {} ({}, {}, agent {} s{})",
+        a.id[:8],
+        istek.mod,
+        istek.senaryo,
+        agent["ad"],
+        agent["surum"] or "taslak",
+    )
+    yol = "metin" if istek.mod == "metin" else "web"
+    return {**gorunum(await arama_getir(a.id)), "yol": f"/ws/{yol}/{a.id}/{gizli}"}
+
+
+@app.get("/api/v1/agentlar/{agent_id}/testler")
+async def agent_testleri(
+    agent_id: int, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+) -> list[dict[str, Any]]:
+    satirlar = await s.scalars(
+        select(Arama)
+        .where(Arama.kaynak == "test", Arama.agent_id == agent_id)
+        .order_by(Arama.olusturma.desc())
+        .limit(10)
+    )
+    return [gorunum(a) for a in satirlar]
+
+
+@app.websocket("/ws/metin/{gid}/{gizli}")
+async def metin_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
+    """Yazılı test görüşmesi: ses yok, mesajlar metin olarak gider gelir (tarayici.MetinSerializer)."""
+    if not (calisma := await tarayici_akisi_dogrula(websocket, gid, gizli)):
+        return
+    a = await arama_getir(gid)
+    await websocket.accept()
+    baslangic = time.time()
+
+    def canli_yaz(konusan: str, metin: str) -> None:
+        satirlar = calisma["canli"]
+        if satirlar and satirlar[-1]["konusan"] == konusan and satirlar[-1]["metin"] == metin:
+            return
+        satirlar.append({"konusan": konusan, "metin": metin, "sn": round(time.time() - baslangic, 1)})
+
+    transport = FastAPIWebsocketTransport(
+        websocket=websocket,
+        params=FastAPIWebsocketParams(
+            audio_in_enabled=False,
+            audio_out_enabled=False,
+            add_wav_header=False,
+            serializer=MetinSerializer(gelen=lambda m: canli_yaz("Kullanıcı", m)),
+        ),
+    )
+    await guncelle(gid, durum="gorusuluyor", arama_sonucu="web", gorusme_baslangic=simdi())
+    try:
+        calisma["kayit"] = await run_bot(
+            transport,
+            alarm=a.alarm,
+            oturum=gid,
+            kanal="metin",
+            webhook=False,
+            olay=canli_yaz,
+            agent=calisma.get("agent"),
+            kriz=a.kriz if a.tur == "kriz" else None,
+            kriz_durum=calisma.setdefault("kriz_durum", {}),
         )
     finally:
         await sonuclandir(gid)
