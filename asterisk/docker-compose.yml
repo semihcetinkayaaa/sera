@@ -5,7 +5,7 @@ services:
     build: .
     restart: unless-stopped
     environment:
-      - SERA_URL=${SERA_URL}
+      - SERA_URL=${SERA_URL:-https://sera.semihcetinkaya.tech}
       - SERA_ASTERISK_TOKEN=${SERA_ASTERISK_TOKEN}
       - ASTERISK_ARI_SIFRE=${ASTERISK_ARI_SIFRE}
       - GENEL_IP=${GENEL_IP}
