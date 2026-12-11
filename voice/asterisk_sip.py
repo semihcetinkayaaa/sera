@@ -289,7 +289,11 @@ class Ari:
             logger.warning("ARI {} {}: {}", yontem, yol, e)
 
     def baslat(self) -> None:
-        if ari_adresi() and self._gorev is None:
+        if not ari_adresi():
+            logger.info("SIP trunk kapalı: ASTERISK_ARI_URL ayarlı değil")
+            return
+        if self._gorev is None:
+            logger.info("Asterisk'e (ARI) bağlanılıyor: {}", ari_adresi())
             self._gorev = asyncio.create_task(self._dongu())
 
     async def durdur(self) -> None:
@@ -302,7 +306,7 @@ class Ari:
 
     async def _dongu(self) -> None:
         url = re.sub(r"^http", "ws", ari_adresi()) + f"/ari/events?app={UYGULAMA}&subscribeAll=false"
-        bekleme = 2
+        bekleme, deneme = 2, 0
         while True:
             try:
                 async with self._oturum_al().ws_connect(
@@ -322,8 +326,16 @@ class Ari:
             except asyncio.CancelledError:
                 raise
             except Exception as e:
+                deneme += 1
                 if self.bagli:
                     logger.warning("Asterisk (ARI) bağlantısı koptu: {}", e)
+                elif deneme == 1 or deneme % 20 == 0:  # ilk hata ve sonra ara ara (log taşmasın)
+                    neden = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+                    if isinstance(e, aiohttp.WSServerHandshakeError) and e.status == 401:
+                        neden = "401: ARI kullanıcı adı/şifresi uyuşmuyor (ASTERISK_ARI_SIFRE iki tarafta aynı mı?)"
+                    logger.warning("Asterisk'e (ARI) bağlanılamadı ({}. deneme): {}", deneme, neden)
+            else:
+                deneme = 0
             self.bagli = False
             await asyncio.sleep(bekleme)
             bekleme = min(bekleme * 2, 30)
