@@ -193,8 +193,11 @@ async def ortamdan_icere_aktar(s: AsyncSession) -> None:
 # ---------------------------------------------------------------- görüşmede kullanım
 
 
-async def calisma_sunuculari(s: AsyncSession, agent: dict[str, Any]) -> list[dict[str, Any]]:
-    """Agent'ın bu görüşmede kullanacağı MCP sunucuları (gizli değerler çözülmüş; yalnızca bellekte tutulur)."""
+async def calisma_sunuculari(s: AsyncSession, agent: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Agent'ın bu görüşmede kullanacağı MCP sunucuları (gizli değerler çözülmüş; yalnızca bellekte tutulur).
+    Panelde hiç sunucu kaydı yoksa None: görüşme ortam değişkenlerindeki sunucuları kullanır (eski davranış)."""
+    if not await s.scalar(select(McpSunucusu.id).limit(1)):
+        return None
     satirlar = list(
         await s.scalars(
             select(McpSunucusu).where(McpSunucusu.aktif.is_(True)).order_by(McpSunucusu.sira, McpSunucusu.id)

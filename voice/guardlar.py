@@ -29,6 +29,7 @@ from pipecat.frames.frames import (
     LLMMessagesAppendFrame,
     LLMTextFrame,
     TranscriptionFrame,
+    TTSSpeakFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pydantic import BaseModel, Field, field_validator
@@ -464,40 +465,57 @@ def hazir_cumle(g: dict[str, Any]) -> str:
 
 class GirisDenetimi(FrameProcessor):
     """Kullanıcının sözünü LLM'e gitmeden denetler (konuşma tanımadan sonra / yazılı testte gelen mesaj).
-    yaz: yazılı modda kullanıcı satırını (maskelenmiş haliyle) canlı dökümüne yazar."""
+    Engellenen mesaj modele hiç iletilmez; hazır cümle doğrudan söylenir (model bir "not"a güvenmek zorunda kalmaz).
+    yaz: canlı dökümüne satır yazar. metin_modu: yazılı testte kullanıcı satırlarını da bu işlemci yazar."""
 
-    def __init__(self, denetci: Denetci, yaz: Callable[[str, str], None] | None = None):
+    def __init__(
+        self,
+        denetci: Denetci,
+        yaz: Callable[[str, str], None] | None = None,
+        metin_modu: bool = False,
+        baglam: Any = None,
+    ):
         super().__init__()
         self._d = denetci
         self._yaz = yaz
+        self._metin_modu = metin_modu
+        self._baglam = baglam
 
-    async def _llm_metni(self, metin: str) -> tuple[str, str]:
-        """(LLM'e gidecek metin, dökümde görünecek metin)"""
-        yeni, g = await self._d.denetle(metin, "giris")
-        if g and g["aksiyon"] == "engelle":
-            notu = (
-                f"[Otomatik denetim notu: kullanıcının bu mesajı '{GUARD_TURLERI[g['tur']]['ad']}' kuralına "
-                f'takıldığı için iletilmedi. Yalnızca şu cümleyi söyle: "{hazir_cumle(g)}"]'
+    async def _engelle(self, g: dict[str, Any]) -> None:
+        cevap = hazir_cumle(g)
+        if self._yaz:
+            self._yaz("Kullanıcı", "(mesaj denetime takıldı)")
+        if self._baglam is not None:  # görüşme kaydında görünsün (asıl mesaj değil, yerine geçen satır)
+            self._baglam.add_messages(
+                [
+                    {"role": "user", "content": "(mesaj denetime takıldı)"},
+                    {"role": "assistant", "content": cevap},
+                ]
             )
-            return notu, "(mesaj denetime takıldı)"
-        return yeni, yeni
+        await self.push_frame(TTSSpeakFrame(cevap, append_to_context=False))
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
         if isinstance(frame, TranscriptionFrame):
-            frame.text, _ = await self._llm_metni(frame.text)
+            frame.text, g = await self._d.denetle(frame.text, "giris")
+            if g and g["aksiyon"] == "engelle":
+                await self._engelle(g)
+                return  # söz modele (ve bağlama) gitmez
         elif isinstance(frame, InterimTranscriptionFrame):
             frame.text, _ = (
                 pii_maskele(frame.text)
                 if any(g["tur"] == "pii" for g in self._d.guardlar)
                 else (frame.text, [])
             )
-        elif isinstance(frame, LLMMessagesAppendFrame):
+        elif isinstance(frame, LLMMessagesAppendFrame) and self._metin_modu:
             for m in frame.messages:
                 if isinstance(m, dict) and m.get("role") == "user" and isinstance(m.get("content"), str):
-                    m["content"], gorunen = await self._llm_metni(m["content"])
+                    m["content"], g = await self._d.denetle(m["content"], "giris")
+                    if g and g["aksiyon"] == "engelle":
+                        await self._engelle(g)
+                        return
                     if self._yaz:
-                        self._yaz("Kullanıcı", gorunen)
+                        self._yaz("Kullanıcı", m["content"])
         await self.push_frame(frame, direction)
 
 

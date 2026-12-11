@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from alt_agentler import AltAgentBaglantisi
 from db import Agent, AgentSurumu, McpSunucusu, oturum_al, simdi, utc
 from guardlar import AKSIYON_ADLARI, GUARD_TURLERI, GuardAyari, varsayilan_guardlar
 from kimlik import Kimlik, kimlik, yonetici
@@ -91,6 +92,7 @@ ALANLAR = (
     "mcp",
     "bilgi",
     "skiller",
+    "alt_agentlar",
 )
 
 
@@ -120,6 +122,7 @@ def kod_varsayilani() -> dict[str, Any]:
         "mcp": None,
         "bilgi": None,
         "skiller": None,
+        "alt_agentlar": None,
     }
 
 
@@ -183,6 +186,7 @@ class AgentGirdi(BaseModel):
     )
     bilgi: list[int] | None = Field(default=None, max_length=20, description="Bilgi tabanı kimlikleri")
     skiller: list[SkillBaglantisi] | None = Field(default=None, max_length=30)
+    alt_agentlar: list[AltAgentBaglantisi] | None = Field(default=None, max_length=10)
     guardlar: list[GuardAyari] | None = Field(default=None, max_length=20)
     not_: str | None = Field(default=None, alias="not", max_length=300)
 
@@ -191,6 +195,13 @@ class AgentGirdi(BaseModel):
         d = self.model_dump(include=set(ALANLAR))
         d["ad"] = d["ad"].strip()
         return {x: d.get(x) for x in ALANLAR}
+
+    @field_validator("alt_agentlar")
+    @classmethod
+    def _alt(cls, v: list[AltAgentBaglantisi] | None) -> list[AltAgentBaglantisi] | None:
+        if v is not None and len({b.id for b in v}) != len(v):
+            raise ValueError("Bir agent alt agent olarak bir kez eklenebilir")
+        return v
 
     @field_validator("skiller")
     @classmethod
@@ -378,6 +389,8 @@ async def agent_guncelle(
 ) -> dict[str, Any]:
     a = await _getir(s, agent_id)
     await _ad_bos_mu(s, girdi.ad, haric=a.id)
+    if any(b.id == agent_id for b in girdi.alt_agentlar or []):
+        raise HTTPException(status_code=422, detail="Agent kendisini alt agent olarak ekleyemez")
     yeni = girdi.degerler()
     yeni["ad"] = yeni["ad"].strip()
     if all(getattr(a, x) == yeni[x] for x in ALANLAR):

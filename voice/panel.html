@@ -261,6 +261,12 @@
   .skor i { display: block; height: 100%; background: var(--accent); }
   .b-bilgi { align-self: center; background: var(--tool-soft); color: var(--tool); font-size: 12px; padding: 4px 10px; border-radius: 999px; max-width: 95%; }
 
+  /* alt agent'lar ve bağlantı grafiği */
+  .graf { padding: 6px 10px 12px; border-top: 1px solid var(--line); }
+  .graf h4 { margin: 8px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .graf svg { width: 100%; height: auto; display: block; }
+  .graf .bos { padding: 8px 0; text-align: left; }
+
   /* test alanı */
   .test-kart { position: sticky; top: 72px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; }
   .test-kart .icerik { padding: 12px 14px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
@@ -420,6 +426,7 @@
         <div class="kart">
           <div class="kart-baslik">Agentlar <button class="ikincil" type="button" id="agYeni">+ Yeni agent</button></div>
           <div class="ag-liste" id="agListe"></div>
+          <div class="graf"><h4>Bağlantılar</h4><div id="agGraf"></div></div>
         </div>
         <form class="kart" id="agForm" autocomplete="off">
           <div class="kart-baslik">
@@ -480,6 +487,9 @@
               <label for="agSkillEkle">Skiller</label>
               <select id="agSkillEkle" aria-label="Skill ekle"></select>
               <div id="agSkiller" style="display:grid;gap:6px;margin-top:8px"></div>
+              <label for="agAltEkle">Alt agent'lar</label>
+              <select id="agAltEkle" aria-label="Alt agent ekle"></select>
+              <div id="agAltlar" style="display:grid;gap:6px;margin-top:8px"></div>
               <label for="agNot">Değişiklik notu (isteğe bağlı)</label>
               <input id="agNot" maxlength="300" placeholder="ör. Daha kısa cevap vermesi istendi">
               <button class="birincil genis" type="submit" id="agKaydet">Kaydet</button>
@@ -1069,7 +1079,7 @@
       $("dokum").replaceChildren(...satirlar.map((s) => {
         if (s.konusan === "Araç çağrısı") return el("div", { class: "balon b-arac", text: "🔧 " + s.metin });
         const asistan = s.konusan === "SERA";  // dökümde asistan satırları "SERA" olarak tutulur; agent'ın adıyla gösterilir
-        return el("div", { class: "balon " + (asistan ? "b-sera" : "b-kullanici") }, el("span", { class: "kim", text: asistan && a.agent ? a.agent.ad : s.konusan }), s.metin);
+        return el("div", { class: "balon " + (asistan ? "b-sera" : "b-kullanici") }, el("span", { class: "kim", text: asistan ? s.agent || (a.agent ? a.agent.ad : "SERA") : s.konusan }), s.metin);
       }));
       if (!satirlar.length) $("dokum").append(el("div", { class: "bos", text: a.durum === "bitti" ? "Görüşme olmadı." : "Telefon açılınca konuşma burada canlı akacak…" }));
       if (altta) kutu.scrollTop = kutu.scrollHeight;
@@ -1143,6 +1153,7 @@
       return b;
     }));
     if (!agentlar.length) $("agListe").append(el("div", { class: "bos", text: "Henüz agent yok." }));
+    grafCiz();
   }
   const modelAdi = (id) => ((secenekler && secenekler.modeller.find((m) => m.id === id)) || { ad: id }).ad;
   const sesAdi = (id) => ((secenekler && secenekler.sesler.find((x) => x.id === id)) || { ad: id }).ad.split(" (")[0];
@@ -1181,6 +1192,7 @@
     mcpKutulariniCiz();
     seciliBilgi = new Set((a.bilgi || []).filter((id) => bilgiListesi.some((t) => t.id === id))); bilgiKutulariniCiz();
     agentSkilleri = (a.skiller || []).map((b) => ({ ...b })); skillKartlariniCiz();
+    altAgentler = (a.alt_agentlar || []).map((b) => ({ ...b })); altKartlariniCiz(); grafCiz();
     $("agNot").value = "";
     for (const e of $("agForm").querySelectorAll("input, select, textarea")) e.disabled = !duzenler;
     goster($("agSaltOkunur"), !duzenler);
@@ -1293,6 +1305,8 @@
   function denetimSatiri(o) {
     if (o.tur === "bilgi") return "📚 Bilgi tabanı araması: " + o.ayrinti;
     if (o.tur === "skill") return "🧩 Skill: " + o.ayrinti;
+    if (o.tur === "devir") return "🔀 Devir: " + o.ayrinti;
+    if (o.tur === "alt_agent") return "🤝 Alt agent: " + o.ayrinti;
     const yon = { giris: "giriş", cikis: "çıkış", llm: "model" }[o.yon] || o.yon;
     const aks = { maskele: "maskelendi", engelle: "engellendi", yeniden: "yeniden ürettirildi", logla: "kaydedildi", izlendi: "izlendi (geçti)" }[o.aksiyon] || o.aksiyon;
     return "🛡️ " + o.ad + " · " + yon + " · " + aks + (o.ayrinti ? ": " + o.ayrinti : "");
@@ -1373,7 +1387,7 @@
       ad: $("agAd").value.trim(), isim: $("agIsim").value.trim(), aciklama: $("agAciklama").value.trim() || null,
       selamlama: $("agSelamlama").value.trim(), kisilik: $("agKisilik").value, model: $("agModel").value,
       ses: $("agSes").value, hiz: $("agHiz").value.trim() || null,
-      mcp_ops: seciliAgent ? seciliAgent.mcp_ops : true, mcp_purpleline: seciliAgent ? seciliAgent.mcp_purpleline : true, mcp: mcpVerisi(), bilgi: bilgiVerisi(), skiller: skillVerisi(),
+      mcp_ops: seciliAgent ? seciliAgent.mcp_ops : true, mcp_purpleline: seciliAgent ? seciliAgent.mcp_purpleline : true, mcp: mcpVerisi(), bilgi: bilgiVerisi(), skiller: skillVerisi(), alt_agentlar: altVerisi(),
       araclar: aracVerisi(),
       llm: llmVerisi(), guardlar: guardVerisi(),
     };
@@ -1394,6 +1408,7 @@
       || !ayni(f.mcp && [...f.mcp].sort(), k.mcp && [...k.mcp].sort())
       || !ayni(f.bilgi && [...f.bilgi].sort(), k.bilgi && [...k.bilgi].sort())
       || duzJson(f.skiller) !== duzJson(k.skiller)
+      || duzJson(f.alt_agentlar) !== duzJson(k.alt_agentlar)
       || duzJson(f.llm) !== duzJson(k.llm)
       || duzJson(f.guardlar) !== duzJson(k.guardlar || secenekler.varsayilan_guardlar);
   }
@@ -1551,9 +1566,9 @@
       if (s.konusan === "Araç çağrısı") return el("div", { class: "balon b-arac", text: "🔧 " + s.metin });
       if (s.konusan === "Denetim") return el("div", { class: "b-denetim", text: "🛡️ Denetim modele not bıraktı" });
       const asistan = s.konusan === "SERA";
-      return el("div", { class: "balon " + (asistan ? "b-sera" : "b-kullanici") }, el("span", { class: "kim", text: asistan ? ad : s.konusan }), s.metin);
+      return el("div", { class: "balon " + (asistan ? "b-sera" : "b-kullanici") }, el("span", { class: "kim", text: asistan ? s.agent || ad : s.konusan }), s.metin);
     });
-    if (a && a.gorusme_id === test.id) for (const o of a.denetim || []) ogeler.push(el("div", { class: o.tur === "bilgi" || o.tur === "skill" ? "b-bilgi" : "b-denetim", text: denetimSatiri(o) }));
+    if (a && a.gorusme_id === test.id) for (const o of a.denetim || []) ogeler.push(el("div", { class: ["bilgi", "skill", "devir", "alt_agent"].includes(o.tur) ? "b-bilgi" : "b-denetim", text: denetimSatiri(o) }));
     for (const { metin: m } of test.bekleyen.kullanici) ogeler.push(el("div", { class: "balon b-kullanici akiyor" }, el("span", { class: "kim", text: "Kullanıcı" }), m));
     if (test.bekleyen.parca) ogeler.push(el("div", { class: "balon b-sera akiyor" }, el("span", { class: "kim", text: ad }), test.bekleyen.parca));
     if (!ogeler.length) ogeler.push(el("div", { class: "bos", text: test.mod === "ses" ? "Bağlanınca konuşma burada akacak…" : "Bağlanıyor…" }));
@@ -1808,6 +1823,90 @@
     try { await api("/api/v1/mcp-sunuculari/" + mcpSecili.id, { method: "DELETE" }); mcpSecili = null; await mcpYenile(); }
     catch (err) { hataYaz($("mcpHata"), err.message); }
   });
+
+  // ------------------------------------------------ agent: alt agent'lar
+  let altAgentler = [];
+  const BAGLAM = { tam: "Tüm geçmiş aktarılır", ozet: "Özet aktarılır (Claude çıkarır)", not: "Yalnızca devreden agent'ın notu" };
+  function altVerisi() {
+    if (!altAgentler.length && seciliAgent && seciliAgent.alt_agentlar == null) return null;
+    return altAgentler.map((b) => ({ id: b.id, mod: b.mod || "devret", kosul: (b.kosul || "").trim(), gecis: (b.gecis || "").trim() || null,
+      baglam: b.baglam || "tam", geri_donus: b.geri_donus !== false, ses: b.ses || "ana" }));
+  }
+  function altKartlariniCiz() {
+    const duzenler = yonetici(), dis = duzenler ? null : "disabled", ekli = new Set(altAgentler.map((b) => b.id));
+    const benim = seciliAgent && seciliAgent.id;
+    const eklenebilir = agentlar.filter((a) => a.aktif && a.id !== benim && !ekli.has(a.id));
+    const sec = $("agAltEkle");
+    sec.replaceChildren(el("option", { value: "", text: eklenebilir.length ? "+ Alt agent ekle…" : "Eklenebilecek başka agent yok" }),
+      ...eklenebilir.map((a) => el("option", { value: a.id, text: a.ad })));
+    sec.value = ""; sec.disabled = !duzenler || !eklenebilir.length; goster(sec, duzenler);
+    if (!altAgentler.length) { $("agAltlar").replaceChildren(el("div", { class: "yardim", text: "Alt agent yok; konuşmayı bu agent tek başına yürütür." })); return; }
+    $("agAltlar").replaceChildren(...altAgentler.map((b) => {
+      const hedef = agentlar.find((a) => a.id === b.id);
+      const degisti = () => { testRozetiYenile(); grafCiz(); };
+      const mod = el("select", { disabled: dis }, el("option", { value: "devret", text: "Devret: konuşmayı o yürütür" }), el("option", { value: "arac", text: "Araç: arka planda iş yapar, konuşma bende kalır" }));
+      mod.value = b.mod || "devret";
+      const kosul = el("input", { maxlength: "300", disabled: dis, placeholder: "Ne zaman? ör. kullanıcı ödeme ya da iade sorunca" }); kosul.value = b.kosul || "";
+      const gecis = el("input", { maxlength: "200", disabled: dis, placeholder: "Geçiş cümlesi (boş: sessiz geçiş)" }); gecis.value = b.gecis || "";
+      const baglam = el("select", { disabled: dis }, ...Object.entries(BAGLAM).map(([k, v]) => el("option", { value: k, text: v }))); baglam.value = b.baglam || "tam";
+      const ses = el("select", { disabled: dis }, el("option", { value: "ana", text: "Ana agent'ın sesiyle devam" }), el("option", { value: "kendi", text: (hedef ? hedef.ad : "Hedef") + " agent'ının kendi sesi" })); ses.value = b.ses || "ana";
+      const geri = el("input", { type: "checkbox", disabled: dis }); geri.checked = b.geri_donus !== false;
+      const devirAlanlari = el("div", { style: "display:grid;gap:6px" }, gecis, baglam, ses, el("label", { class: "onay", style: "margin:0" }, geri, "İş bitince ana agent'a dönebilsin"));
+      const goster_ = () => goster(devirAlanlari, mod.value === "devret");
+      mod.addEventListener("change", () => { b.mod = mod.value; goster_(); degisti(); });
+      kosul.addEventListener("input", () => { b.kosul = kosul.value; testRozetiYenile(); });
+      gecis.addEventListener("input", () => { b.gecis = gecis.value; testRozetiYenile(); });
+      baglam.addEventListener("change", () => { b.baglam = baglam.value; testRozetiYenile(); });
+      ses.addEventListener("change", () => { b.ses = ses.value; testRozetiYenile(); });
+      geri.addEventListener("change", () => { b.geri_donus = geri.checked; testRozetiYenile(); });
+      goster_();
+      const kaldir = el("button", { type: "button", class: "ikincil", text: "Kaldır" });
+      kaldir.addEventListener("click", () => { altAgentler = altAgentler.filter((x) => x !== b); altKartlariniCiz(); degisti(); });
+      const uyari = !hedef ? "Bu agent bulunamadı." : !hedef.aktif ? "Bu agent kapalı; görüşmede kullanılmaz." : null;
+      return el("div", { class: "mcp-kart" },
+        el("div", { class: "ust" }, el("span", { text: b.mod === "arac" ? "🤝" : "🔀" }), el("b", { text: hedef ? hedef.ad : "#" + b.id }), duzenler ? kaldir : null),
+        uyari ? el("div", { class: "uyari", text: uyari }) : null,
+        el("div", { style: "display:grid;gap:6px;padding:0 10px 10px" }, mod, kosul, devirAlanlari));
+    }));
+  }
+  $("agAltEkle").addEventListener("change", () => {
+    const id = Number($("agAltEkle").value); if (!id) return;
+    altAgentler.push({ id, mod: "devret", kosul: "", gecis: null, baglam: "tam", geri_donus: true, ses: "ana" });
+    altKartlariniCiz(); testRozetiYenile(); grafCiz();
+  });
+
+  // Bağlantı grafiği: agent'lar çember üzerinde; düz ok = devir, kesikli = araç olarak
+  function grafCiz() {
+    const kutu = $("agGraf");
+    const kenarlar = [];
+    for (const a of agentlar) {
+      const liste = seciliAgent && a.id === seciliAgent.id ? (altVerisi() || []) : (a.alt_agentlar || []);
+      for (const b of liste) if (agentlar.some((x) => x.id === b.id)) kenarlar.push({ k: a.id, h: b.id, mod: b.mod || "devret" });
+    }
+    if (!kenarlar.length) { kutu.replaceChildren(el("div", { class: "bos yardim", text: "Henüz bağlantı yok. Agent ekranından alt agent ekleyin." })); return; }
+    const dugumler = agentlar.filter((a) => kenarlar.some((e) => e.k === a.id || e.h === a.id));
+    const G = 260, Y = Math.max(160, 70 * Math.ceil(dugumler.length / 2) + 40), r = Math.min(G, Y) / 2 - 34;
+    const konum = {};
+    dugumler.forEach((a, i) => { const aci = -Math.PI / 2 + (2 * Math.PI * i) / dugumler.length; konum[a.id] = [G / 2 + r * Math.cos(aci), Y / 2 + r * Math.sin(aci)]; });
+    const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    const yap = (ad, oz) => { const e = document.createElementNS(ns, ad); for (const [k, v] of Object.entries(oz)) e.setAttribute(k, v); return e; };
+    svg.setAttribute("viewBox", "0 0 " + G + " " + Y); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Agent bağlantı grafiği");
+    const defs = yap("defs", {}), ok = yap("marker", { id: "ok", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse" });
+    ok.append(yap("path", { d: "M0,0 L10,5 L0,10 z", fill: "currentColor" })); defs.append(ok); svg.append(defs);
+    for (const e of kenarlar) {
+      const [x1, y1] = konum[e.k], [x2, y2] = konum[e.h], dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy) || 1, k = 24 / d;
+      svg.append(yap("line", { x1: x1 + dx * k, y1: y1 + dy * k, x2: x2 - dx * k, y2: y2 - dy * k, stroke: "currentColor", "stroke-width": "1.5",
+        "stroke-dasharray": e.mod === "arac" ? "4 3" : "", "marker-end": "url(#ok)", opacity: ".7" }));
+    }
+    for (const a of dugumler) {
+      const [x, y] = konum[a.id], secili = seciliAgent && a.id === seciliAgent.id;
+      svg.append(yap("circle", { cx: x, cy: y, r: "20", fill: secili ? "var(--accent-soft)" : "var(--bg)", stroke: secili ? "var(--accent)" : "var(--line)", "stroke-width": "1.5" }));
+      const t = yap("text", { x, y: y + 34, "text-anchor": "middle", "font-size": "10.5", fill: "var(--text)" }); t.textContent = a.ad.length > 16 ? a.ad.slice(0, 15) + "…" : a.ad; svg.append(t);
+      const h = yap("text", { x, y: y + 4, "text-anchor": "middle", "font-size": "11", "font-weight": "650", fill: "var(--text)" }); h.textContent = a.ad.slice(0, 1).toUpperCase(); svg.append(h);
+    }
+    svg.style.color = "var(--muted)";
+    kutu.replaceChildren(svg, el("div", { class: "yardim", text: "Düz ok: devir · kesikli ok: araç olarak sorar" }));
+  }
 
   // ------------------------------------------------ agent: skiller
   let skillListesi = [], agentSkilleri = [];

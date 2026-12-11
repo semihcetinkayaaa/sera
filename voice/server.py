@@ -40,6 +40,7 @@ from twilio.rest import Client as TwilioClient
 from twilio.twiml.voice_response import Connect, Dial, VoiceResponse
 
 import agentler
+import alt_agentler
 import bilgi
 import mcp_yonetimi
 import skiller
@@ -92,17 +93,25 @@ async def yasam(app: FastAPI):
     yield
 
 
-async def gorusme_agenti(s: AsyncSession, agent: dict[str, Any]) -> dict[str, Any]:
-    """Agent anlık görüntüsüne bu görüşmede kullanılacak skill'leri, MCP sunucularını ve bilgi tabanlarını
-    ekler (gizli değerler yalnızca bellekte). Skill'lerin gerektirdiği araçlar agent'a açılır."""
+async def _zenginlestir(s: AsyncSession, agent: dict[str, Any]) -> dict[str, Any]:
+    """Agent anlık görüntüsüne skill, MCP sunucusu ve bilgi tabanlarını ekler (gizli değerler yalnızca
+    bellekte). Skill'lerin gerektirdiği araçlar agent'a açılır."""
     skl = await skiller.calisma_skilleri(s, agent)
     agent = await skiller.skill_araclarini_ac(s, agent, skl)
+    mcp = await mcp_yonetimi.calisma_sunuculari(s, agent)
     return {
         **agent,
         "_skiller": skl,
-        "_mcp": await mcp_yonetimi.calisma_sunuculari(s, agent),
+        **({"_mcp": mcp} if mcp is not None else {}),  # None: panel kaydı yok, ortamdaki sunucular
         "_bilgi": await bilgi.calisma_tabanlari(s, agent),
     }
+
+
+async def gorusme_agenti(s: AsyncSession, agent: dict[str, Any]) -> dict[str, Any]:
+    """Görüşmede kullanılacak agent: kendi kaynakları + alt agent'ları (onlar da kendi kaynaklarıyla)."""
+    ana = await _zenginlestir(s, agent)
+    ana["_alt"] = await alt_agentler.calisma_alt_agentleri(s, agent, _zenginlestir)
+    return ana
 
 
 app = FastAPI(title="SERA", docs_url=None, redoc_url=None, openapi_url=None, lifespan=yasam)
@@ -635,11 +644,14 @@ async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
     baslangic = time.time()
     await guncelle(gid, durum="gorusuluyor", arama_sonucu="web", gorusme_baslangic=simdi())
 
-    def canli_yaz(konusan: str, metin: str) -> None:
+    def canli_yaz(konusan: str, metin: str, agent: str | None = None) -> None:
         satirlar = calisma["canli"]
         if satirlar and satirlar[-1]["konusan"] == konusan and satirlar[-1]["metin"] == metin:
             return
-        satirlar.append({"konusan": konusan, "metin": metin, "sn": round(time.time() - baslangic, 1)})
+        satirlar.append(
+            {"konusan": konusan, "metin": metin, "sn": round(time.time() - baslangic, 1)}
+            | ({"agent": agent} if agent else {})
+        )
 
     try:
         calisma["kayit"] = await run_bot(
@@ -758,11 +770,14 @@ async def metin_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
     await websocket.accept()
     baslangic = time.time()
 
-    def canli_yaz(konusan: str, metin: str) -> None:
+    def canli_yaz(konusan: str, metin: str, agent: str | None = None) -> None:
         satirlar = calisma["canli"]
         if satirlar and satirlar[-1]["konusan"] == konusan and satirlar[-1]["metin"] == metin:
             return
-        satirlar.append({"konusan": konusan, "metin": metin, "sn": round(time.time() - baslangic, 1)})
+        satirlar.append(
+            {"konusan": konusan, "metin": metin, "sn": round(time.time() - baslangic, 1)}
+            | ({"agent": agent} if agent else {})
+        )
 
     transport = FastAPIWebsocketTransport(
         websocket=websocket,
@@ -959,11 +974,14 @@ async def ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
         gid, durum="gorusuluyor", arama_sonucu=a.arama_sonucu or "cevaplandi", gorusme_baslangic=simdi()
     )
 
-    def canli_yaz(konusan: str, metin: str) -> None:
+    def canli_yaz(konusan: str, metin: str, agent: str | None = None) -> None:
         satirlar = calisma["canli"]
         if satirlar and satirlar[-1]["konusan"] == konusan and satirlar[-1]["metin"] == metin:
             return
-        satirlar.append({"konusan": konusan, "metin": metin, "sn": round(time.time() - baslangic, 1)})
+        satirlar.append(
+            {"konusan": konusan, "metin": metin, "sn": round(time.time() - baslangic, 1)}
+            | ({"agent": agent} if agent else {})
+        )
 
     try:
         calisma["kayit"] = await run_bot(

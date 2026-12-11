@@ -88,6 +88,7 @@ class Agent(Taban):
     llm: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # yedek model, efor, azami token
     bilgi: Mapped[list[Any] | None] = mapped_column(default=None)  # kullandığı bilgi tabanları
     skiller: Mapped[list[Any] | None] = mapped_column(default=None)  # [{id, surum|None, yukleme}]
+    alt_agentlar: Mapped[list[Any] | None] = mapped_column(default=None)  # devret / araç olarak agent'lar
     mcp: Mapped[list[Any] | None] = mapped_column(
         default=None
     )  # kullanılan MCP sunucu kimlikleri; None = hepsi

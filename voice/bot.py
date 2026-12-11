@@ -33,6 +33,7 @@ from pipecat.frames.frames import (
     Frame,
     FunctionCallResultProperties,
     LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
     LLMTextFrame,
     OutputTransportMessageFrame,
     TTSSpeakFrame,
@@ -62,6 +63,7 @@ from pipecat.turns.user_start import MinWordsUserTurnStartStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
+from alt_agentler import Devirci
 from analiz import gorusmeyi_degerlendir
 from bilgi import arama_araci
 from guardlar import CikisDenetimi, Denetci, GirisDenetimi
@@ -163,6 +165,7 @@ async def araclari_baglan(agent: dict | None = None) -> ToolsSchema | None:
 
 REDDE_YEDEKLI = ("claude-opus-5-5", "claude-sonnet-5-5")  # güvenlik reddinde sunucu tarafı yedek
 REDDE_YEDEK_BETA = "server-side-fallback-2026-07-01"
+BAGLAM_BETA = "thinking-binding-controls-2026-08-01"
 
 
 class YedekliAnthropicLLM(AnthropicLLMService):
@@ -175,6 +178,19 @@ class YedekliAnthropicLLM(AnthropicLLMService):
         self._yedek = yedek_model
         self._denetci = denetci
         self._ana_bozuk = False  # ana model bir kez hata verdiyse görüşmenin geri kalanı yedekle sürer
+        self.esnek_baglam = False  # devirde sistem talimatı değişti: eski düşünme blokları atılabilir
+
+    @staticmethod
+    def _baglami_esnet(params: dict) -> dict:
+        """Düşünme blokları sistem talimatına bağlı: talimat değişince (devir) uyuşmayanları API atar."""
+        dusunme = params.get("thinking") or {"type": "adaptive"}
+        if dusunme.get("type") not in ("adaptive", "enabled"):
+            return params  # between_tools / disabled: ek alan kabul etmez
+        return {
+            **params,
+            "thinking": {**dusunme, "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+            "betas": [*params.get("betas", []), BAGLAM_BETA],
+        }
 
     def _yedege_cevir(self, params: dict) -> dict:
         # Ana modele özgü düşünme ayarı yedekte geçersiz olabilir: yalnızca efor taşınır
@@ -193,6 +209,8 @@ class YedekliAnthropicLLM(AnthropicLLMService):
 
     async def _create_message_stream(self, api_call, params):
         params = self._redde_yedek(params)
+        if self.esnek_baglam:
+            params = self._baglami_esnet(params)
         if self._ana_bozuk and self._yedek:
             return await super()._create_message_stream(api_call, self._yedege_cevir(params))
         try:
@@ -216,6 +234,28 @@ class YedekliAnthropicLLM(AnthropicLLMService):
             return await super()._create_message_stream(api_call, self._yedege_cevir(params))
 
 
+class KonusanIzleyici(FrameProcessor):
+    """Devirli görüşmelerde: her cevabın metnini, cevap başladığı anda konuşan agent'ın adıyla kaydeder."""
+
+    def __init__(self, aktif_ad: Callable[[], str], kayit: list):
+        super().__init__()
+        self._aktif_ad, self._kayit = aktif_ad, kayit
+        self._ad, self._metin = None, ""
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self._ad, self._metin = self._aktif_ad(), ""
+        elif isinstance(frame, LLMTextFrame):
+            self._metin += frame.text
+        elif isinstance(frame, LLMFullResponseEndFrame) and self._metin.strip():
+            self._kayit.append([self._metin.strip(), self._ad or self._aktif_ad(), False])
+            self._metin = ""
+        elif isinstance(frame, TTSSpeakFrame) and getattr(frame, "_konusan", None):
+            self._kayit.append([frame.text.strip(), frame._konusan, False])
+        await self.push_frame(frame, direction)
+
+
 class MetinYayini(FrameProcessor):
     """Yazılı testte cevabı akarken istemciye gönderir ve biten cevabı canlı dökümüne yazar."""
 
@@ -234,6 +274,10 @@ class MetinYayini(FrameProcessor):
             if self._metin.strip():
                 self._yaz("SERA", self._metin)
             self._metin = ""
+            await self.push_frame(OutputTransportMessageFrame(message={"tur": "son"}))
+        elif isinstance(frame, TTSSpeakFrame) and frame.text.strip():
+            self._yaz("SERA", frame.text)
+            await self.push_frame(OutputTransportMessageFrame(message={"tur": "parca", "metin": frame.text}))
             await self.push_frame(OutputTransportMessageFrame(message={"tur": "son"}))
 
 
@@ -330,9 +374,25 @@ async def run_bot(
     olay: görüşme sürerken her konuşma satırı için çağrılır (konusan, metin) — canlı döküm için.
     """
 
+    etiketler: list[tuple[str, str]] = []  # (metin, agent adı): dökümde hangi satırı hangi agent söyledi
+    konusma_etiketleri: list[list] = []  # [metin, agent adı, kullanıldı]: cevap başladığında kim konuşuyordu
+
+    def konusan_bul(metin: str) -> str:
+        m = metin.strip()
+        for e in konusma_etiketleri:
+            if not e[2] and e[0] and (e[0] == m or e[0] in m or m in e[0]):
+                e[2] = True
+                return e[1]
+        return devirci.aktif_ad if devirci else agent["ad"]
+
     def yaz(konusan: str, metin: str) -> None:
         if olay and (metin or "").strip():
             try:
+                if konusan == "SERA":
+                    ad = konusan_bul(metin) if devirci else agent["ad"]
+                    etiketler.append((metin.strip(), ad))
+                    olay(konusan, metin.strip(), ad)
+                    return
                 olay(konusan, metin.strip())
             except Exception as e:  # canlı döküm görüşmeyi asla bozmasın
                 logger.warning("Canlı döküm yazılamadı: {}", e)
@@ -341,6 +401,7 @@ async def run_bot(
         from agentler import kod_varsayilani
 
         agent = kod_varsayilani()
+    devirci: Devirci | None = None
     telefon = kanal == "telefon"
     metin_modu = kanal == "metin"  # yazılı test: konuşma tanıma ve seslendirme yok
     # Tarayıcı paneli (RTVI istemcisi yok) ve telefon: selamlama bağlantı kurulunca yapılır
@@ -375,13 +436,29 @@ async def run_bot(
         ek_ayarlar["effort"] = llm_ayari["efor"]
     if llm_ayari.get("max_token"):
         ek_ayarlar["max_tokens"] = int(llm_ayari["max_token"])
+
+    def agent_talimati(ag: dict) -> str:
+        return (
+            sistem_talimati(ag["kisilik"])
+            + sistem_bolumu(ag.get("_skiller") or [])
+            + (kriz_talimati(kriz) if kriz else alarm_talimati(alarm) if alarm else "")
+        )
+
+    def devir_llm_ayari(ag: dict, talimat: str) -> AnthropicLLMService.Settings:
+        """Devirde LLM'e uygulanacak ayar farkı: model, talimat ve (varsa) efor / azami token."""
+        la = ag.get("llm") or {}
+        return AnthropicLLMService.Settings(
+            model=ag["model"],
+            system_instruction=talimat,
+            **({"effort": la["efor"]} if la.get("efor") else {}),
+            **({"max_tokens": int(la["max_token"])} if la.get("max_token") else {}),
+        )
+
     llm = YedekliAnthropicLLM(
         api_key=ayar("ANTHROPIC_API_KEY"),
         settings=AnthropicLLMService.Settings(
             model=agent["model"],
-            system_instruction=sistem_talimati(agent["kisilik"])
-            + sistem_bolumu(agent.get("_skiller") or [])
-            + (kriz_talimati(kriz) if kriz else alarm_talimati(alarm) if alarm else ""),
+            system_instruction=agent_talimati(agent),
             **ek_ayarlar,
         ),
         yedek_model=llm_ayari.get("yedek_model"),
@@ -414,39 +491,52 @@ async def run_bot(
         )
     )
 
-    mcp_araclari = await araclari_baglan(agent)
-    araclar = ToolsSchema(
-        standard_tools=[
-            *(mcp_araclari.standard_tools if mcp_araclari else []),
+    async def agent_araclari(ag: dict) -> list:
+        mcp = await araclari_baglan(ag)
+        liste = [
+            *(mcp.standard_tools if mcp else []),
             BITIR_ARACI,
             *(kriz_araclari(kriz_durum if kriz_durum is not None else {}) if kriz else []),
-            *(
-                [
-                    arama_araci(
-                        agent["_bilgi"],
-                        olay=lambda tur, ad, ayrinti: denetci.sistem_olayi(
-                            tur, ad, ayrinti, "arama", "arandı"
-                        ),
-                    )
-                ]
-                if agent.get("_bilgi")
-                else []
-            ),
-            *(
-                [skill_araci]
-                if (
-                    skill_araci := yukleme_araci(
-                        agent.get("_skiller") or [],
-                        olay=lambda tur, ad, ayrinti: denetci.sistem_olayi(
-                            tur, ad, ayrinti, "skill", "yüklendi"
-                        ),
-                    )
-                )
-                else []
-            ),
         ]
-    )
-    context = LLMContext(tools=araclar)
+        if ag.get("_bilgi"):
+            liste.append(
+                arama_araci(
+                    ag["_bilgi"], olay=lambda t, a, ay: denetci.sistem_olayi(t, a, ay, "arama", "arandı")
+                )
+            )
+        skill_araci = yukleme_araci(
+            ag.get("_skiller") or [],
+            olay=lambda t, a, ay: denetci.sistem_olayi(t, a, ay, "skill", "yüklendi"),
+        )
+        if skill_araci:
+            liste.append(skill_araci)
+        return liste
+
+    alt = agent.get("_alt") or []
+    # Ana agent ve alt agent'ların araçları birlikte hazırlanır: devir anında bağlantı beklenmez
+    hazirlanan = await asyncio.gather(agent_araclari(agent), *(agent_araclari(h["agent"]) for h in alt))
+    ana_araclari, hedef_araclari = hazirlanan[0], hazirlanan[1:]
+    tum_semalar = [f for liste in hazirlanan for f in liste]
+    context = LLMContext()
+    if alt:
+        devirci = Devirci(
+            ana=agent,
+            hedefler=[{**h, "araclar": a} for h, a in zip(alt, hedef_araclari, strict=True)],
+            llm=llm,
+            llm_ayari=devir_llm_ayari,
+            tts=tts,
+            tts_ayari=lambda v: tts_sinifi.Settings(voice=v, force_locale=not v.startswith("tr-TR")),
+            context=context,
+            talimat=agent_talimati,
+            olay=lambda t, a, ay: denetci.sistem_olayi(t, a, ay, "agent", "devreye girdi"),
+        )
+        ana_araclari = ana_araclari + devirci.araclar()
+        devirci.ana_araclari = ana_araclari
+        logger.info(
+            "Alt agent'lar: {}", ", ".join(f"{h['agent']['ad']} ({h['baglanti']['mod']})" for h in alt)
+        )
+    araclar = ToolsSchema(standard_tools=ana_araclari)
+    context.set_tools(araclar)
 
     @llm.event_handler("on_function_calls_started")
     async def on_function_calls_started(service, function_calls):
@@ -499,10 +589,15 @@ async def run_bot(
         [
             transport.input(),
             *([] if metin_modu else [stt]),
-            GirisDenetimi(denetci, yaz=yaz if metin_modu else None),
+            GirisDenetimi(denetci, yaz=yaz, metin_modu=metin_modu, baglam=context),
             user_aggregator,
             llm,
             CikisDenetimi(denetci),
+            *(
+                [KonusanIzleyici(lambda: devirci.aktif_ad if devirci else agent["ad"], konusma_etiketleri)]
+                if agent.get("_alt")
+                else []
+            ),
             *([MetinYayini(yaz)] if metin_modu else [tts]),
             transport.output(),
             *([kayit] if kayit else []),
@@ -617,10 +712,20 @@ async def run_bot(
         if sinir_gorevi:
             sinir_gorevi.cancel()
         await denetci.bitir()
+        # Kullanılmayan (önceden hazırlanmış) araçların MCP bağlantılarını kapat; temizlik tekrar edilebilir
+        temizlenen = set()
+        for f in tum_semalar:
+            temizle = getattr(f.handler, "_pipecat_cleanup", None)
+            if temizle and id(temizle) not in temizlenen:
+                temizlenen.add(id(temizle))
+                try:
+                    await temizle()
+                except Exception as e:
+                    logger.debug("Araç bağlantısı kapatılamadı: {}", e)
         # Görüşme bitti: özet + karar. Görev iptal edilse bile analiz tamamlansın diye ayrı görevde.
         analiz = asyncio.ensure_future(
             gorusmeyi_degerlendir(
-                context.get_messages(),
+                (devirci.arsiv if devirci else []) + list(context.get_messages()),
                 baslangic=baslangic,
                 alarm=alarm,
                 oturum=oturum,
@@ -635,6 +740,18 @@ async def run_bot(
             return None
         if kayit is not None:
             kayit["denetim"] = denetci.olaylar
+            if devirci:
+                # Dökümdeki her asistan satırına onu söyleyen agent'ın adı
+                kalan = list(etiketler)
+                for satir in kayit.get("dokum") or []:
+                    if satir.get("konusan") == "SERA":
+                        i = next((j for j, (m, _) in enumerate(kalan) if m == satir["metin"]), None)
+                        if i is not None:
+                            satir["agent"] = kalan.pop(i)[1]
+                if alt_maliyet := devirci.maliyet():
+                    m = kayit.setdefault("maliyet", {"para_birimi": "USD", "kalemler": {}, "toplam": 0.0})
+                    m.setdefault("kalemler", {})["alt_agent_llm"] = round(alt_maliyet, 6)
+                    m["toplam"] = round(m.get("toplam", 0.0) + alt_maliyet, 6)
             if denetim_maliyeti := denetci.maliyet():
                 m = kayit.setdefault("maliyet", {"para_birimi": "USD", "kalemler": {}, "toplam": 0.0})
                 m.setdefault("kalemler", {})["denetim_llm (claude-haiku-5-5)"] = round(denetim_maliyeti, 6)
