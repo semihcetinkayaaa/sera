@@ -321,6 +321,7 @@
       <button type="button" data-sekme="agentlar">Agentlar</button>
       <button type="button" data-sekme="mcp">MCP</button>
       <button type="button" data-sekme="bilgi">Bilgi</button>
+      <button type="button" data-sekme="skiller">Skiller</button>
       <button type="button" data-sekme="kullanicilar" id="navKullanicilar" class="gizli">Kullanıcılar</button>
     </nav>
     <div class="kullanici">
@@ -476,6 +477,9 @@
               <label for="agBilgiEkle">Bilgi tabanları</label>
               <select id="agBilgiEkle" aria-label="Bilgi tabanı ekle"></select>
               <div id="agBilgiler" style="display:grid;gap:6px;margin-top:8px"></div>
+              <label for="agSkillEkle">Skiller</label>
+              <select id="agSkillEkle" aria-label="Skill ekle"></select>
+              <div id="agSkiller" style="display:grid;gap:6px;margin-top:8px"></div>
               <label for="agNot">Değişiklik notu (isteğe bağlı)</label>
               <input id="agNot" maxlength="300" placeholder="ör. Daha kısa cevap vermesi istendi">
               <button class="birincil genis" type="submit" id="agKaydet">Kaydet</button>
@@ -525,6 +529,46 @@
           </form>
           <details class="test-gecmis" id="tGecmisKap"><summary>Bu agent'ın son testleri</summary><div id="tGecmis"></div></details>
         </aside>
+      </div>
+    </section>
+
+    <!-- SKİLLER -->
+    <section id="sekme-skiller" class="gizli">
+      <div class="mcp-duzen">
+        <div class="kart">
+          <div class="kart-baslik">Skiller <button class="ikincil" type="button" id="skYeni">+ Yeni skill</button></div>
+          <div class="ag-liste" id="skListe"></div>
+        </div>
+        <form class="kart" id="skForm" autocomplete="off">
+          <div class="kart-baslik"><span id="skBaslik">Skill</span><span class="ag-ust" id="skRozetler"></span></div>
+          <div id="skSaltOkunur" class="salt-okunur-not gizli">Skilleri yalnızca yöneticiler düzenleyebilir.</div>
+          <div class="ag-govde">
+            <div>
+              <label for="skAd">Ad</label><input id="skAd" required minlength="2" maxlength="80" placeholder="ör. Alarm üstlenme">
+              <label for="skAciklama">Ne zaman kullanılır? (agent bu cümleye bakarak skill'i yükler)</label>
+              <input id="skAciklama" required minlength="5" maxlength="500" placeholder="ör. Bir alarm için arandığında ve nöbetçi alarmı üstlenip üstlenmeyeceğini söylerken">
+              <label for="skTalimat">Talimat (adımlar)</label>
+              <textarea id="skTalimat" class="kisilik" required minlength="10" maxlength="20000" spellcheck="false" style="min-height:260px" placeholder="1. Alarmı kısaca anlat.&#10;2. Nöbetçiye üstlenip üstlenmeyeceğini sor.&#10;3. ..."></textarea>
+              <label>Gerekenler (girdiler)</label><div id="skGirdiler"></div>
+              <button class="ikincil" type="button" id="skGirdiEkle">+ Girdi ekle</button>
+              <label>Sonunda belirlenecekler (çıktılar)</label><div id="skCiktilar"></div>
+              <button class="ikincil" type="button" id="skCiktiEkle">+ Çıktı ekle</button>
+            </div>
+            <div>
+              <label>Kullanacağı araçlar</label>
+              <p class="yardim" style="margin:0 0 6px">Seçilen araçlar, bu skill'in eklendiği agent'a görüşmede otomatik açılır.</p>
+              <div class="arac-liste" id="skAraclar" style="max-height:320px"></div>
+              <label for="skNot">Değişiklik notu (isteğe bağlı)</label>
+              <input id="skNot" maxlength="300">
+              <button class="birincil genis" type="submit" id="skKaydet">Kaydet</button>
+              <div class="test-satir" style="margin-top:8px"><button class="ikincil" type="button" id="skDurum">Kapat</button><button class="ikincil tehlike" type="button" id="skSil">Sil</button></div>
+              <div id="skHata" class="hata gizli"></div>
+              <div id="skBilgi" class="bilgi gizli"></div>
+              <div id="skKullananKap"><label>Kullanan agent'lar</label><div id="skKullanan" class="yardim"></div></div>
+              <div id="skSurumKap"><label>Sürüm geçmişi</label><div class="surumler" id="skSurumler"></div></div>
+            </div>
+          </div>
+        </form>
       </div>
     </section>
 
@@ -787,13 +831,14 @@
   function sekmeyeGec(ad) {
     sekme = ad;
     for (const b of $("nav").querySelectorAll("button")) b.classList.toggle("secili", b.dataset.sekme === ad);
-    for (const s of ["canli", "gecmis", "agentlar", "mcp", "bilgi", "kullanicilar"]) goster($("sekme-" + s), s === ad);
+    for (const s of ["canli", "gecmis", "agentlar", "mcp", "bilgi", "skiller", "kullanicilar"]) goster($("sekme-" + s), s === ad);
     clearInterval(zamanlayicilar.canli); clearInterval(zamanlayicilar.gecmis);
     if (ad === "canli") { canliYenile(); zamanlayicilar.canli = setInterval(canliYenile, 2000); }
     if (ad === "gecmis") { gecmisYenile(); zamanlayicilar.gecmis = setInterval(gecmisYenile, 15000); }
     if (ad === "kullanicilar") kullanicilariYenile();
     if (ad === "mcp") mcpYenile();
     if (ad === "bilgi") btYenile();
+    if (ad === "skiller") skYenile();
     if (ad === "agentlar") {
       // Kaydedilmemiş değişiklik ya da süren test varsa form yeniden yüklenmez (taslak kaybolmasın)
       if (secenekler && (testSuruyor() || (yonetici() && taslakMi()))) agentSeciminiYenile().then(() => agentListesiCiz(seciliAgent && seciliAgent.id));
@@ -1080,6 +1125,7 @@
     const hedef = seciliId ?? (seciliAgent && seciliAgent.id) ?? (agentlar[0] && agentlar[0].id);
     try { aracListesi = await api("/api/v1/agent-araclari"); } catch { aracListesi = []; }
     try { bilgiListesi = await api("/api/v1/bilgi-tabanlari"); } catch { bilgiListesi = []; }
+    try { skillListesi = await api("/api/v1/skiller"); } catch { skillListesi = []; }
     agentListesiCiz(hedef);
     if (hedef != null) await agentAc(hedef); else yeniAgentFormu();
   }
@@ -1134,6 +1180,7 @@
     seciliAraclar = new Set(a.araclar != null ? a.araclar : (aracListesi || []).flatMap((sv) => sv.araclar.map((t) => t.ad)));
     mcpKutulariniCiz();
     seciliBilgi = new Set((a.bilgi || []).filter((id) => bilgiListesi.some((t) => t.id === id))); bilgiKutulariniCiz();
+    agentSkilleri = (a.skiller || []).map((b) => ({ ...b })); skillKartlariniCiz();
     $("agNot").value = "";
     for (const e of $("agForm").querySelectorAll("input, select, textarea")) e.disabled = !duzenler;
     goster($("agSaltOkunur"), !duzenler);
@@ -1245,6 +1292,7 @@
   }
   function denetimSatiri(o) {
     if (o.tur === "bilgi") return "📚 Bilgi tabanı araması: " + o.ayrinti;
+    if (o.tur === "skill") return "🧩 Skill: " + o.ayrinti;
     const yon = { giris: "giriş", cikis: "çıkış", llm: "model" }[o.yon] || o.yon;
     const aks = { maskele: "maskelendi", engelle: "engellendi", yeniden: "yeniden ürettirildi", logla: "kaydedildi", izlendi: "izlendi (geçti)" }[o.aksiyon] || o.aksiyon;
     return "🛡️ " + o.ad + " · " + yon + " · " + aks + (o.ayrinti ? ": " + o.ayrinti : "");
@@ -1325,7 +1373,7 @@
       ad: $("agAd").value.trim(), isim: $("agIsim").value.trim(), aciklama: $("agAciklama").value.trim() || null,
       selamlama: $("agSelamlama").value.trim(), kisilik: $("agKisilik").value, model: $("agModel").value,
       ses: $("agSes").value, hiz: $("agHiz").value.trim() || null,
-      mcp_ops: seciliAgent ? seciliAgent.mcp_ops : true, mcp_purpleline: seciliAgent ? seciliAgent.mcp_purpleline : true, mcp: mcpVerisi(), bilgi: bilgiVerisi(),
+      mcp_ops: seciliAgent ? seciliAgent.mcp_ops : true, mcp_purpleline: seciliAgent ? seciliAgent.mcp_purpleline : true, mcp: mcpVerisi(), bilgi: bilgiVerisi(), skiller: skillVerisi(),
       araclar: aracVerisi(),
       llm: llmVerisi(), guardlar: guardVerisi(),
     };
@@ -1345,6 +1393,7 @@
       || !ayni(f.araclar && [...f.araclar].sort(), k.araclar && [...k.araclar].sort())
       || !ayni(f.mcp && [...f.mcp].sort(), k.mcp && [...k.mcp].sort())
       || !ayni(f.bilgi && [...f.bilgi].sort(), k.bilgi && [...k.bilgi].sort())
+      || duzJson(f.skiller) !== duzJson(k.skiller)
       || duzJson(f.llm) !== duzJson(k.llm)
       || duzJson(f.guardlar) !== duzJson(k.guardlar || secenekler.varsayilan_guardlar);
   }
@@ -1504,7 +1553,7 @@
       const asistan = s.konusan === "SERA";
       return el("div", { class: "balon " + (asistan ? "b-sera" : "b-kullanici") }, el("span", { class: "kim", text: asistan ? ad : s.konusan }), s.metin);
     });
-    if (a && a.gorusme_id === test.id) for (const o of a.denetim || []) ogeler.push(el("div", { class: o.tur === "bilgi" ? "b-bilgi" : "b-denetim", text: denetimSatiri(o) }));
+    if (a && a.gorusme_id === test.id) for (const o of a.denetim || []) ogeler.push(el("div", { class: o.tur === "bilgi" || o.tur === "skill" ? "b-bilgi" : "b-denetim", text: denetimSatiri(o) }));
     for (const { metin: m } of test.bekleyen.kullanici) ogeler.push(el("div", { class: "balon b-kullanici akiyor" }, el("span", { class: "kim", text: "Kullanıcı" }), m));
     if (test.bekleyen.parca) ogeler.push(el("div", { class: "balon b-sera akiyor" }, el("span", { class: "kim", text: ad }), test.bekleyen.parca));
     if (!ogeler.length) ogeler.push(el("div", { class: "bos", text: test.mod === "ses" ? "Bağlanınca konuşma burada akacak…" : "Bağlanıyor…" }));
@@ -1758,6 +1807,151 @@
     if (!mcpSecili || !confirm(mcpSecili.ad + " silinsin mi? Bu sunucunun araçları hiçbir agent'ta kullanılamaz.")) return;
     try { await api("/api/v1/mcp-sunuculari/" + mcpSecili.id, { method: "DELETE" }); mcpSecili = null; await mcpYenile(); }
     catch (err) { hataYaz($("mcpHata"), err.message); }
+  });
+
+  // ------------------------------------------------ agent: skiller
+  let skillListesi = [], agentSkilleri = [];
+  function skillVerisi() {
+    return !agentSkilleri.length && seciliAgent && seciliAgent.skiller == null ? null : agentSkilleri.map((b) => ({ id: b.id, surum: b.surum ?? null, yukleme: b.yukleme || "gerektiginde" }));
+  }
+  function skillKartlariniCiz() {
+    const duzenler = yonetici(), ekli = new Set(agentSkilleri.map((b) => b.id));
+    const eklenebilir = skillListesi.filter((sk) => sk.aktif && !ekli.has(sk.id));
+    const sec = $("agSkillEkle");
+    sec.replaceChildren(el("option", { value: "", text: !skillListesi.length ? "Skill yok (Skiller sekmesinden oluşturun)" : eklenebilir.length ? "+ Skill ekle…" : "Tüm skiller eklendi" }),
+      ...eklenebilir.map((sk) => el("option", { value: sk.id, text: sk.ad + " · sürüm " + sk.surum })));
+    sec.value = ""; sec.disabled = !duzenler || !eklenebilir.length; goster(sec, duzenler);
+    if (!agentSkilleri.length) { $("agSkiller").replaceChildren(el("div", { class: "yardim", text: "Skill eklenmemiş." })); return; }
+    $("agSkiller").replaceChildren(...agentSkilleri.map((b) => {
+      const sk = skillListesi.find((x) => x.id === b.id);
+      if (!sk) return el("div", { class: "yardim", text: "Silinmiş skill (#" + b.id + ")" });
+      const surum = el("select", { disabled: duzenler ? null : "disabled", "aria-label": "Sürüm" },
+        el("option", { value: "", text: "Her zaman en son (s" + sk.surum + ")" }),
+        ...Array.from({ length: sk.surum }, (_, i) => sk.surum - i).map((n) => el("option", { value: n, text: "Sürüm " + n + "'e sabitle" })));
+      surum.value = b.surum ? String(b.surum) : "";
+      surum.addEventListener("change", () => { b.surum = surum.value ? Number(surum.value) : null; skillKartlariniCiz(); testRozetiYenile(); });
+      const yukleme = el("select", { disabled: duzenler ? null : "disabled", "aria-label": "Yükleme" },
+        el("option", { value: "gerektiginde", text: "Gerektiğinde yüklenir" }), el("option", { value: "hep", text: "Hep yüklü" }));
+      yukleme.value = b.yukleme || "gerektiginde";
+      yukleme.addEventListener("change", () => { b.yukleme = yukleme.value; testRozetiYenile(); });
+      const kaldir = el("button", { type: "button", class: "ikincil", text: "Kaldır" });
+      kaldir.addEventListener("click", () => { agentSkilleri = agentSkilleri.filter((x) => x !== b); skillKartlariniCiz(); testRozetiYenile(); });
+      const uyari = !sk.aktif ? "Bu skill kapatıldı; görüşmede kullanılmaz." : b.surum && b.surum < sk.surum ? "Daha yeni sürüm var (s" + sk.surum + ")." : null;
+      return el("div", { class: "mcp-kart" },
+        el("div", { class: "ust" }, el("span", { text: "🧩" }), el("b", { text: sk.ad, title: sk.aciklama }), duzenler ? kaldir : null),
+        uyari ? el("div", { class: "uyari", style: "color:var(--warn)", text: uyari }) : null,
+        el("div", { style: "display:grid;gap:6px;padding:0 10px 10px" }, surum, yukleme));
+    }));
+  }
+  $("agSkillEkle").addEventListener("change", () => {
+    const id = Number($("agSkillEkle").value); if (!id) return;
+    agentSkilleri.push({ id, surum: null, yukleme: "gerektiginde" }); skillKartlariniCiz(); testRozetiYenile();
+  });
+
+  // ------------------------------------------------ skiller (kütüphane)
+  let skler = [], skSecili = null, skSeciliAraclar = new Set(), skTumAraclar = [];
+  async function skYenile(seciliId) {
+    try { [skler, skTumAraclar] = await Promise.all([api("/api/v1/skiller"), api("/api/v1/agent-araclari")]); } catch (err) { return hataYaz($("skHata"), err.message); }
+    const hedef = seciliId ?? (skSecili && skSecili.id) ?? (skler[0] && skler[0].id);
+    skListesiCiz(hedef);
+    if (hedef != null && skler.some((x) => x.id === hedef)) await skAc(hedef); else skFormu(null);
+  }
+  function skListesiCiz(seciliId) {
+    $("skListe").replaceChildren(...skler.map((sk) => {
+      const b = el("button", { type: "button", class: "ag-oge" + (sk.id === seciliId ? " secili" : "") + (sk.aktif ? "" : " kapali") },
+        el("b", {}, "🧩 " + sk.ad, !sk.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : null),
+        el("small", { text: sk.aciklama }),
+        el("small", { text: "sürüm " + sk.surum + " · " + (sk.kullanan.length ? "Kullanan: " + sk.kullanan.map((x) => x.agent).join(", ") : "kullanan yok") }));
+      b.addEventListener("click", () => { skListesiCiz(sk.id); skAc(sk.id); });
+      return b;
+    }));
+    if (!skler.length) $("skListe").append(el("div", { class: "bos", text: "Henüz skill yok." }));
+  }
+  async function skAc(id) {
+    hataYaz($("skHata"), ""); hataYaz($("skBilgi"), "");
+    let sk; try { sk = await api("/api/v1/skiller/" + id); } catch (err) { return hataYaz($("skHata"), err.message); }
+    skFormu(sk);
+  }
+  function degiskenSatiri(kutu, d = {}) {
+    const ad = el("input", { placeholder: "Ad (ör. alarm_adi)", maxlength: "60" }), ac = el("input", { placeholder: "Açıklama", maxlength: "300" });
+    ad.value = d.ad || ""; ac.value = d.aciklama || "";
+    const sil = el("button", { type: "button", class: "ikincil", text: "Kaldır" });
+    const satir = el("div", { class: "baslik-satir" }, ad, ac, sil);
+    sil.addEventListener("click", () => satir.remove());
+    if (!yonetici()) for (const e of [ad, ac, sil]) e.disabled = true;
+    kutu.append(satir);
+  }
+  const degiskenler = (kutu) => [...kutu.children].map((r) => r.querySelectorAll("input")).map(([a, b]) => ({ ad: a.value.trim(), aciklama: b.value.trim() || null })).filter((d) => d.ad);
+  function skAraclariCiz() {
+    const kutu = $("skAraclar"), dis = yonetici() ? null : "disabled";
+    kutu.replaceChildren();
+    for (const sv of skTumAraclar) {
+      kutu.append(el("h4", { text: sv.ad }));
+      for (const t of sv.araclar) {
+        const cb = el("input", { type: "checkbox", value: t.ad, disabled: dis }); cb.checked = skSeciliAraclar.has(t.ad);
+        cb.addEventListener("change", () => { cb.checked ? skSeciliAraclar.add(t.ad) : skSeciliAraclar.delete(t.ad); });
+        kutu.append(el("label", { class: "onay", title: t.aciklama }, cb, t.ad + (t.etiket === "yazma" ? " ✏️" : "")));
+      }
+    }
+    const bilinmeyen = [...skSeciliAraclar].filter((ad) => !skTumAraclar.some((sv) => sv.araclar.some((t) => t.ad === ad)));
+    if (bilinmeyen.length) kutu.append(el("div", { class: "uyari", style: "color:var(--bad);font-size:12px", text: "Şu araçlar hiçbir MCP sunucusunda yok: " + bilinmeyen.join(", ") }));
+    if (!skTumAraclar.length) kutu.append(el("div", { class: "yardim", text: "MCP sunucusu yok." }));
+  }
+  function skFormu(sk) {
+    skSecili = sk; const yeni = !sk, duzenler = yonetici();
+    $("skBaslik").textContent = yeni ? "Yeni skill" : sk.ad;
+    $("skRozetler").replaceChildren(...(yeni ? [] : [el("span", { class: "rozet", text: "Sürüm " + sk.surum }), sk.aktif ? null : el("span", { class: "rozet r-bad", text: "Kapalı" })].filter(Boolean)));
+    $("skAd").value = sk ? sk.ad : ""; $("skAciklama").value = sk ? sk.aciklama : ""; $("skTalimat").value = sk ? sk.talimat : ""; $("skNot").value = "";
+    $("skGirdiler").replaceChildren(); $("skCiktilar").replaceChildren();
+    for (const d of (sk && sk.girdiler) || []) degiskenSatiri($("skGirdiler"), d);
+    for (const d of (sk && sk.ciktilar) || []) degiskenSatiri($("skCiktilar"), d);
+    skSeciliAraclar = new Set((sk && sk.araclar) || []); skAraclariCiz();
+    for (const e of $("skForm").querySelectorAll("input, textarea")) e.disabled = !duzenler;
+    goster($("skSaltOkunur"), !duzenler);
+    for (const id of ["skKaydet", "skGirdiEkle", "skCiktiEkle"]) goster($(id), duzenler);
+    goster($("skDurum"), duzenler && !yeni); goster($("skSil"), duzenler && !yeni);
+    $("skDurum").textContent = sk && !sk.aktif ? "Aç" : "Kapat";
+    $("skKaydet").textContent = yeni ? "Skill'i oluştur" : "Kaydet (yeni sürüm)";
+    goster($("skKullananKap"), !yeni); goster($("skSurumKap"), !yeni);
+    $("skKullanan").textContent = sk && sk.kullanan.length ? sk.kullanan.map((x) => x.agent + " (" + (x.surum ? "s" + x.surum + "'e sabit" : "en son") + ", " + (x.yukleme === "hep" ? "hep yüklü" : "gerektiğinde") + ")").join(" · ") : "Henüz hiçbir agent kullanmıyor.";
+    $("skSurumler").replaceChildren(...((sk && sk.surumler) || []).map((v) => {
+      const geri = v.surum !== sk.surum && duzenler ? el("button", { type: "button", class: "ikincil", text: "Geri dön" }) : null;
+      if (geri) geri.addEventListener("click", async () => {
+        if (!confirm(sk.ad + " " + v.surum + ". sürüme döndürülsün mü? Yeni sürüm olarak kaydedilir; 'en son' kullanan agent'larda hemen geçerli olur.")) return;
+        try { const y = await api("/api/v1/skiller/" + sk.id + "/geri-al", { method: "POST", body: JSON.stringify({ surum: v.surum }) }); await skYenile(sk.id); hataYaz($("skBilgi"), v.surum + ". sürüme dönüldü (yeni sürüm " + y.surum + ")."); }
+        catch (err) { hataYaz($("skHata"), err.message); }
+      });
+      return el("div", { class: "surum" }, el("div", {}, el("b", { text: "Sürüm " + v.surum + (v.surum === sk.surum ? " (şu an)" : "") }), el("br"),
+        el("span", { text: tarihSaat(v.olusturma) + (v.olusturan ? " · " + v.olusturan : "") + (v.not ? " · " + v.not : "") })), geri);
+    }));
+  }
+  $("skGirdiEkle").addEventListener("click", () => degiskenSatiri($("skGirdiler")));
+  $("skCiktiEkle").addEventListener("click", () => degiskenSatiri($("skCiktilar")));
+  $("skYeni").addEventListener("click", () => {
+    if (!yonetici()) return hataYaz($("skHata"), "Skill'i yalnızca yöneticiler oluşturabilir.");
+    skListesiCiz(null); skFormu(null); $("skAd").focus();
+  });
+  $("skForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); hataYaz($("skHata"), ""); hataYaz($("skBilgi"), "");
+    const veri = { ad: $("skAd").value.trim(), aciklama: $("skAciklama").value.trim(), talimat: $("skTalimat").value, araclar: [...skSeciliAraclar],
+      girdiler: degiskenler($("skGirdiler")), ciktilar: degiskenler($("skCiktilar")), not: $("skNot").value.trim() || null };
+    const onceki = skSecili && skSecili.surum;
+    try {
+      const sk = skSecili ? await api("/api/v1/skiller/" + skSecili.id, { method: "PUT", body: JSON.stringify(veri) })
+        : await api("/api/v1/skiller", { method: "POST", body: JSON.stringify(veri) });
+      await skYenile(sk.id);
+      hataYaz($("skBilgi"), !onceki ? "Skill oluşturuldu." : sk.surum === onceki ? "Değişiklik yok." : "Kaydedildi: sürüm " + sk.surum + ". 'En son' kullanan agent'larda hemen geçerli.");
+    } catch (err) { hataYaz($("skHata"), err.message); }
+  });
+  $("skDurum").addEventListener("click", async () => {
+    if (!skSecili) return;
+    try { await api("/api/v1/skiller/" + skSecili.id + "/durum", { method: "POST", body: JSON.stringify({ aktif: !skSecili.aktif }) }); await skYenile(skSecili.id); }
+    catch (err) { hataYaz($("skHata"), err.message); }
+  });
+  $("skSil").addEventListener("click", async () => {
+    if (!skSecili || !confirm(skSecili.ad + " silinsin mi? Sürüm geçmişi de silinir.")) return;
+    try { await api("/api/v1/skiller/" + skSecili.id, { method: "DELETE" }); skSecili = null; await skYenile(); }
+    catch (err) { hataYaz($("skHata"), err.message); }
   });
 
   // ------------------------------------------------ agent: bilgi tabanı seçimi

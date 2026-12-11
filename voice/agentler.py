@@ -19,6 +19,7 @@ from guardlar import AKSIYON_ADLARI, GUARD_TURLERI, GuardAyari, varsayilan_guard
 from kimlik import Kimlik, kimlik, yonetici
 from maliyet import CLAUDE_FIYATLARI
 from prompts import SELAMLAMA, SISTEM_KURALLARI, VARSAYILAN_ISIM, VARSAYILAN_KISILIK
+from skiller import SkillBaglantisi
 
 yonlendirici = APIRouter(prefix="/api/v1")
 
@@ -89,6 +90,7 @@ ALANLAR = (
     "guardlar",
     "mcp",
     "bilgi",
+    "skiller",
 )
 
 
@@ -117,6 +119,7 @@ def kod_varsayilani() -> dict[str, Any]:
         "guardlar": None,
         "mcp": None,
         "bilgi": None,
+        "skiller": None,
     }
 
 
@@ -179,6 +182,7 @@ class AgentGirdi(BaseModel):
         default=None, max_length=50, description="MCP sunucu kimlikleri; None: hepsi"
     )
     bilgi: list[int] | None = Field(default=None, max_length=20, description="Bilgi tabanı kimlikleri")
+    skiller: list[SkillBaglantisi] | None = Field(default=None, max_length=30)
     guardlar: list[GuardAyari] | None = Field(default=None, max_length=20)
     not_: str | None = Field(default=None, alias="not", max_length=300)
 
@@ -187,6 +191,13 @@ class AgentGirdi(BaseModel):
         d = self.model_dump(include=set(ALANLAR))
         d["ad"] = d["ad"].strip()
         return {x: d.get(x) for x in ALANLAR}
+
+    @field_validator("skiller")
+    @classmethod
+    def _skiller(cls, v: list[SkillBaglantisi] | None) -> list[SkillBaglantisi] | None:
+        if v is not None and len({b.id for b in v}) != len(v):
+            raise ValueError("Bir skill agent'a bir kez eklenebilir")
+        return v
 
     @field_validator("guardlar")
     @classmethod

@@ -42,6 +42,7 @@ from twilio.twiml.voice_response import Connect, Dial, VoiceResponse
 import agentler
 import bilgi
 import mcp_yonetimi
+import skiller
 from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
 from analiz import webhooka_gonder
 from bot import anahtarlari_kontrol_et, ayar, run_bot
@@ -92,9 +93,13 @@ async def yasam(app: FastAPI):
 
 
 async def gorusme_agenti(s: AsyncSession, agent: dict[str, Any]) -> dict[str, Any]:
-    """Agent anlık görüntüsüne bu görüşmede kullanılacak MCP sunucularını ekler (yalnızca bellekte)."""
+    """Agent anlık görüntüsüne bu görüşmede kullanılacak skill'leri, MCP sunucularını ve bilgi tabanlarını
+    ekler (gizli değerler yalnızca bellekte). Skill'lerin gerektirdiği araçlar agent'a açılır."""
+    skl = await skiller.calisma_skilleri(s, agent)
+    agent = await skiller.skill_araclarini_ac(s, agent, skl)
     return {
         **agent,
+        "_skiller": skl,
         "_mcp": await mcp_yonetimi.calisma_sunuculari(s, agent),
         "_bilgi": await bilgi.calisma_tabanlari(s, agent),
     }
@@ -105,6 +110,7 @@ app.include_router(kimlik_yonlendirici)
 app.include_router(agentler.yonlendirici)
 app.include_router(mcp_yonetimi.yonlendirici)
 app.include_router(bilgi.yonlendirici)
+app.include_router(skiller.yonlendirici)
 
 
 def maskele(telefon: str) -> str:

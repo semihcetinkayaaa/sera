@@ -87,6 +87,7 @@ class Agent(Taban):
     araclar: Mapped[list[Any] | None] = mapped_column(default=None)  # izinli araç adları; None = hepsi
     llm: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # yedek model, efor, azami token
     bilgi: Mapped[list[Any] | None] = mapped_column(default=None)  # kullandığı bilgi tabanları
+    skiller: Mapped[list[Any] | None] = mapped_column(default=None)  # [{id, surum|None, yukleme}]
     mcp: Mapped[list[Any] | None] = mapped_column(
         default=None
     )  # kullanılan MCP sunucu kimlikleri; None = hepsi
@@ -184,6 +185,42 @@ class BilgiParcasi(Taban):
     metin: Mapped[str] = mapped_column(Text)
     sesli: Mapped[str | None] = mapped_column(Text, default=None)  # seslendirmeye uygun hali
     arama_metni: Mapped[str] = mapped_column(Text)  # Türkçe küçük harfe çevrilmiş başlık + metin
+
+
+class Skill(Taban):
+    """Yeniden kullanılabilir yetenek: talimat + gereken araçlar; her kayıt bir sürümdür."""
+
+    __tablename__ = "skiller"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ad: Mapped[str] = mapped_column(String(80), unique=True)
+    aciklama: Mapped[str] = mapped_column(String(500))  # model "ne zaman kullanılır" diye okur
+    talimat: Mapped[str] = mapped_column(Text)
+    araclar: Mapped[list[Any] | None] = mapped_column(default=None)  # gereken MCP araç adları
+    girdiler: Mapped[list[Any] | None] = mapped_column(default=None)  # [{ad, aciklama}]
+    ciktilar: Mapped[list[Any] | None] = mapped_column(default=None)  # [{ad, aciklama}]
+    aktif: Mapped[bool] = mapped_column(Boolean, default=True)
+    surum: Mapped[int] = mapped_column(Integer, default=1)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleme: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleyen_id: Mapped[int | None] = mapped_column(ForeignKey("kullanicilar.id", ondelete="SET NULL"))
+
+    guncelleyen: Mapped[Kullanici | None] = relationship(lazy="joined")
+
+
+class SkillSurumu(Taban):
+    __tablename__ = "skill_surumleri"
+    __table_args__ = (Index("ix_skill_surumleri_skill_surum", "skill_id", "surum", unique=True),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    skill_id: Mapped[int] = mapped_column(ForeignKey("skiller.id", ondelete="CASCADE"))
+    surum: Mapped[int] = mapped_column(Integer)
+    icerik: Mapped[dict[str, Any]] = mapped_column()
+    not_: Mapped[str | None] = mapped_column("not", String(300), default=None)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    olusturan_id: Mapped[int | None] = mapped_column(ForeignKey("kullanicilar.id", ondelete="SET NULL"))
+
+    olusturan: Mapped[Kullanici | None] = relationship(lazy="joined")
 
 
 class AgentSurumu(Taban):

@@ -74,6 +74,7 @@ from prompts import (
     kriz_talimati,
     sistem_talimati,
 )
+from skiller import sistem_bolumu, yukleme_araci
 
 load_dotenv(override=True)
 
@@ -379,6 +380,7 @@ async def run_bot(
         settings=AnthropicLLMService.Settings(
             model=agent["model"],
             system_instruction=sistem_talimati(agent["kisilik"])
+            + sistem_bolumu(agent.get("_skiller") or [])
             + (kriz_talimati(kriz) if kriz else alarm_talimati(alarm) if alarm else ""),
             **ek_ayarlar,
         ),
@@ -428,6 +430,18 @@ async def run_bot(
                     )
                 ]
                 if agent.get("_bilgi")
+                else []
+            ),
+            *(
+                [skill_araci]
+                if (
+                    skill_araci := yukleme_araci(
+                        agent.get("_skiller") or [],
+                        olay=lambda tur, ad, ayrinti: denetci.sistem_olayi(
+                            tur, ad, ayrinti, "skill", "yüklendi"
+                        ),
+                    )
+                )
                 else []
             ),
         ]
