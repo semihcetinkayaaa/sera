@@ -246,6 +246,21 @@
   .mcp-kart .hizli { display: flex; gap: 6px; margin-bottom: 4px; }
   .mcp-kart .hizli button { padding: 2px 8px; font-size: 11px; }
 
+  /* bilgi tabanı */
+  .kaynak-satir { border-bottom: 1px solid var(--line); }
+  .kaynak-satir:last-child { border-bottom: none; }
+  .kaynak-ozet { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 14px; }
+  .kaynak-ozet .ikon { font-size: 16px; }
+  .kaynak-ozet b { font-size: 13px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kaynak-ozet small { color: var(--muted); font-size: 12px; }
+  .kaynak-ayrinti { padding: 0 14px 12px 44px; display: grid; gap: 8px; }
+  .parca { background: var(--bg); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .parca .ses { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--tool); }
+  .sonuc-kart { background: var(--bg); border-radius: 8px; padding: 9px 11px; display: grid; gap: 4px; font-size: 13px; }
+  .skor { height: 4px; border-radius: 99px; background: var(--line); overflow: hidden; }
+  .skor i { display: block; height: 100%; background: var(--accent); }
+  .b-bilgi { align-self: center; background: var(--tool-soft); color: var(--tool); font-size: 12px; padding: 4px 10px; border-radius: 999px; max-width: 95%; }
+
   /* test alanı */
   .test-kart { position: sticky; top: 72px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; }
   .test-kart .icerik { padding: 12px 14px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
@@ -305,6 +320,7 @@
       <button type="button" data-sekme="gecmis">Geçmiş</button>
       <button type="button" data-sekme="agentlar">Agentlar</button>
       <button type="button" data-sekme="mcp">MCP</button>
+      <button type="button" data-sekme="bilgi">Bilgi</button>
       <button type="button" data-sekme="kullanicilar" id="navKullanicilar" class="gizli">Kullanıcılar</button>
     </nav>
     <div class="kullanici">
@@ -457,6 +473,9 @@
               <label for="agMcpEkle">Araçlar (MCP)</label>
               <select id="agMcpEkle" aria-label="MCP sunucusu ekle"></select>
               <div id="agMcpler" style="display:grid;gap:8px;margin-top:8px"></div>
+              <label for="agBilgiEkle">Bilgi tabanları</label>
+              <select id="agBilgiEkle" aria-label="Bilgi tabanı ekle"></select>
+              <div id="agBilgiler" style="display:grid;gap:6px;margin-top:8px"></div>
               <label for="agNot">Değişiklik notu (isteğe bağlı)</label>
               <input id="agNot" maxlength="300" placeholder="ör. Daha kısa cevap vermesi istendi">
               <button class="birincil genis" type="submit" id="agKaydet">Kaydet</button>
@@ -506,6 +525,75 @@
           </form>
           <details class="test-gecmis" id="tGecmisKap"><summary>Bu agent'ın son testleri</summary><div id="tGecmis"></div></details>
         </aside>
+      </div>
+    </section>
+
+    <!-- BİLGİ TABANI -->
+    <section id="sekme-bilgi" class="gizli">
+      <div class="mcp-duzen">
+        <div class="kart">
+          <div class="kart-baslik">Bilgi tabanları <button class="ikincil" type="button" id="btYeni">+ Yeni</button></div>
+          <div class="ag-liste" id="btListe"></div>
+        </div>
+        <div style="display:grid;gap:18px;min-width:0">
+          <div class="kart">
+            <div class="kart-baslik"><span id="btBaslik">Bilgi tabanı</span><span class="ag-ust" id="btRozetler"></span></div>
+            <div id="btSaltOkunur" class="salt-okunur-not gizli">Bilgi tabanlarını yalnızca yöneticiler düzenleyebilir; aramayı herkes deneyebilir.</div>
+            <form class="icerik" id="btForm" autocomplete="off" style="display:grid;gap:10px">
+              <div class="mcp-ust">
+                <div><label for="btAd">Ad</label><input id="btAd" required minlength="2" maxlength="80"></div>
+                <div><label for="btSonuc">Agent'a verilecek sonuç sayısı</label>
+                  <select id="btSonuc"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option></select></div>
+              </div>
+              <div><label for="btAciklama">Ne zaman kullanılır? (agent bu açıklamaya bakarak arama yapar)</label>
+                <input id="btAciklama" maxlength="500" placeholder="ör. bilet iadesi, teslimat, ödeme ve kurumsal satış soruları"></div>
+              <div><label for="btBulunamazsa">Bilgi bulunamazsa agent'a verilecek talimat (boş: bilmediğini söyler)</label>
+                <input id="btBulunamazsa" maxlength="300" placeholder="ör. Bilmediğini söyle ve müşteriyi destek@… adresine yönlendir."></div>
+              <label class="onay" style="margin:0"><input type="checkbox" id="btClaude"> Sonuçları Claude ile sırala (daha isabetli, aramaya ≈ 1 sn ekler)</label>
+              <div class="test-satir">
+                <button class="birincil" type="submit" id="btKaydet">Kaydet</button>
+                <button class="ikincil tehlike" type="button" id="btSil">Sil</button>
+              </div>
+              <div id="btHata" class="hata gizli" style="margin:0"></div>
+              <div id="btBilgi" class="bilgi gizli" style="margin:0"></div>
+            </form>
+          </div>
+          <div class="kart" id="btKaynakKart">
+            <div class="kart-baslik">Kaynak ekle</div>
+            <form class="icerik" id="kyForm" autocomplete="off" style="display:grid;gap:10px">
+              <div class="secim" role="tablist" style="grid-template-columns:repeat(4,1fr);margin:0">
+                <button type="button" class="secili" data-ktur="sss">SSS</button>
+                <button type="button" data-ktur="metin">Metin</button>
+                <button type="button" data-ktur="dosya">Dosya</button>
+                <button type="button" data-ktur="url">Web sayfası</button>
+              </div>
+              <div data-kalan="sss"><label for="kySoru">Soru</label><input id="kySoru" maxlength="1000" placeholder="ör. Bilet iadesi nasıl yapılır?">
+                <label for="kyCevap" style="margin-top:8px">Cevap</label><textarea id="kyCevap" maxlength="5000"></textarea></div>
+              <div data-kalan="metin" class="gizli"><label for="kyMetinAd">Başlık</label><input id="kyMetinAd" maxlength="300">
+                <label for="kyMetin" style="margin-top:8px">Metin</label><textarea id="kyMetin" style="min-height:140px"></textarea></div>
+              <div data-kalan="dosya" class="gizli"><label for="kyDosya">Dosya (PDF, DOCX, TXT, MD, CSV · en fazla 10 MB)</label>
+                <input id="kyDosya" type="file" accept=".pdf,.docx,.txt,.md,.csv">
+                <p class="yardim">Taranmış (resim) PDF'lerden metin çıkarılamaz. Tablolar "başlık: değer" satırlarına çevrilir.</p></div>
+              <div data-kalan="url" class="gizli"><label for="kyUrl">Adres</label><input id="kyUrl" maxlength="1000" placeholder="https://ornek.com/yardim">
+                <label for="kyDerinlik" style="margin-top:8px">Kapsam</label>
+                <select id="kyDerinlik"><option value="0">Yalnızca bu sayfa</option><option value="1">Bu sayfa ve aynı sitedeki bağlantılı sayfalar (en fazla 15)</option></select></div>
+              <label class="onay" style="margin:0"><input type="checkbox" id="kySesli"> Seslendirmeye uygun hale getir (Claude tablo, bağlantı ve maddeleri konuşma diline çevirir; küçük ek maliyet)</label>
+              <div><button class="birincil" type="submit" id="kyEkle">Ekle</button></div>
+              <div id="kyHata" class="hata gizli" style="margin:0"></div>
+            </form>
+          </div>
+          <div class="kart">
+            <div class="kart-baslik">Kaynaklar <span class="rozet" id="btKaynakSayisi"></span></div>
+            <div id="btKaynaklar"></div>
+          </div>
+          <div class="kart">
+            <div class="kart-baslik">Arama testi</div>
+            <form class="icerik" id="btAraForm" style="display:grid;gap:10px">
+              <div class="sifre-satir"><input id="btSorgu" maxlength="300" placeholder="ör. bilet iadesi nasıl yapılır" aria-label="Arama"><button class="ikincil" type="submit">Ara</button></div>
+              <div id="btSonuclar" style="display:grid;gap:8px"></div>
+            </form>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -699,12 +787,13 @@
   function sekmeyeGec(ad) {
     sekme = ad;
     for (const b of $("nav").querySelectorAll("button")) b.classList.toggle("secili", b.dataset.sekme === ad);
-    for (const s of ["canli", "gecmis", "agentlar", "mcp", "kullanicilar"]) goster($("sekme-" + s), s === ad);
+    for (const s of ["canli", "gecmis", "agentlar", "mcp", "bilgi", "kullanicilar"]) goster($("sekme-" + s), s === ad);
     clearInterval(zamanlayicilar.canli); clearInterval(zamanlayicilar.gecmis);
     if (ad === "canli") { canliYenile(); zamanlayicilar.canli = setInterval(canliYenile, 2000); }
     if (ad === "gecmis") { gecmisYenile(); zamanlayicilar.gecmis = setInterval(gecmisYenile, 15000); }
     if (ad === "kullanicilar") kullanicilariYenile();
     if (ad === "mcp") mcpYenile();
+    if (ad === "bilgi") btYenile();
     if (ad === "agentlar") {
       // Kaydedilmemiş değişiklik ya da süren test varsa form yeniden yüklenmez (taslak kaybolmasın)
       if (secenekler && (testSuruyor() || (yonetici() && taslakMi()))) agentSeciminiYenile().then(() => agentListesiCiz(seciliAgent && seciliAgent.id));
@@ -990,6 +1079,7 @@
     await agentSeciminiYenile();
     const hedef = seciliId ?? (seciliAgent && seciliAgent.id) ?? (agentlar[0] && agentlar[0].id);
     try { aracListesi = await api("/api/v1/agent-araclari"); } catch { aracListesi = []; }
+    try { bilgiListesi = await api("/api/v1/bilgi-tabanlari"); } catch { bilgiListesi = []; }
     agentListesiCiz(hedef);
     if (hedef != null) await agentAc(hedef); else yeniAgentFormu();
   }
@@ -1043,6 +1133,7 @@
     // Araç seçimi kayıtlı değilse (null) seçili sunuculardaki tüm araçlar seçili sayılır
     seciliAraclar = new Set(a.araclar != null ? a.araclar : (aracListesi || []).flatMap((sv) => sv.araclar.map((t) => t.ad)));
     mcpKutulariniCiz();
+    seciliBilgi = new Set((a.bilgi || []).filter((id) => bilgiListesi.some((t) => t.id === id))); bilgiKutulariniCiz();
     $("agNot").value = "";
     for (const e of $("agForm").querySelectorAll("input, select, textarea")) e.disabled = !duzenler;
     goster($("agSaltOkunur"), !duzenler);
@@ -1153,6 +1244,7 @@
       hassasiyet: g.hassasiyet || "orta", hazir_cumle: g.hazir_cumle || null, kelimeler: g.kelimeler || [], regex: g.regex || [], konu: g.konu || null }));
   }
   function denetimSatiri(o) {
+    if (o.tur === "bilgi") return "📚 Bilgi tabanı araması: " + o.ayrinti;
     const yon = { giris: "giriş", cikis: "çıkış", llm: "model" }[o.yon] || o.yon;
     const aks = { maskele: "maskelendi", engelle: "engellendi", yeniden: "yeniden ürettirildi", logla: "kaydedildi", izlendi: "izlendi (geçti)" }[o.aksiyon] || o.aksiyon;
     return "🛡️ " + o.ad + " · " + yon + " · " + aks + (o.ayrinti ? ": " + o.ayrinti : "");
@@ -1233,7 +1325,7 @@
       ad: $("agAd").value.trim(), isim: $("agIsim").value.trim(), aciklama: $("agAciklama").value.trim() || null,
       selamlama: $("agSelamlama").value.trim(), kisilik: $("agKisilik").value, model: $("agModel").value,
       ses: $("agSes").value, hiz: $("agHiz").value.trim() || null,
-      mcp_ops: seciliAgent ? seciliAgent.mcp_ops : true, mcp_purpleline: seciliAgent ? seciliAgent.mcp_purpleline : true, mcp: mcpVerisi(),
+      mcp_ops: seciliAgent ? seciliAgent.mcp_ops : true, mcp_purpleline: seciliAgent ? seciliAgent.mcp_purpleline : true, mcp: mcpVerisi(), bilgi: bilgiVerisi(),
       araclar: aracVerisi(),
       llm: llmVerisi(), guardlar: guardVerisi(),
     };
@@ -1252,6 +1344,7 @@
     return !["ad", "isim", "aciklama", "selamlama", "kisilik", "model", "ses", "hiz", "mcp_ops", "mcp_purpleline"].every((x) => ayni(f[x], k[x]))
       || !ayni(f.araclar && [...f.araclar].sort(), k.araclar && [...k.araclar].sort())
       || !ayni(f.mcp && [...f.mcp].sort(), k.mcp && [...k.mcp].sort())
+      || !ayni(f.bilgi && [...f.bilgi].sort(), k.bilgi && [...k.bilgi].sort())
       || duzJson(f.llm) !== duzJson(k.llm)
       || duzJson(f.guardlar) !== duzJson(k.guardlar || secenekler.varsayilan_guardlar);
   }
@@ -1411,7 +1504,7 @@
       const asistan = s.konusan === "SERA";
       return el("div", { class: "balon " + (asistan ? "b-sera" : "b-kullanici") }, el("span", { class: "kim", text: asistan ? ad : s.konusan }), s.metin);
     });
-    if (a && a.gorusme_id === test.id) for (const o of a.denetim || []) ogeler.push(el("div", { class: "b-denetim", text: denetimSatiri(o) }));
+    if (a && a.gorusme_id === test.id) for (const o of a.denetim || []) ogeler.push(el("div", { class: o.tur === "bilgi" ? "b-bilgi" : "b-denetim", text: denetimSatiri(o) }));
     for (const { metin: m } of test.bekleyen.kullanici) ogeler.push(el("div", { class: "balon b-kullanici akiyor" }, el("span", { class: "kim", text: "Kullanıcı" }), m));
     if (test.bekleyen.parca) ogeler.push(el("div", { class: "balon b-sera akiyor" }, el("span", { class: "kim", text: ad }), test.bekleyen.parca));
     if (!ogeler.length) ogeler.push(el("div", { class: "bos", text: test.mod === "ses" ? "Bağlanınca konuşma burada akacak…" : "Bağlanıyor…" }));
@@ -1665,6 +1758,178 @@
     if (!mcpSecili || !confirm(mcpSecili.ad + " silinsin mi? Bu sunucunun araçları hiçbir agent'ta kullanılamaz.")) return;
     try { await api("/api/v1/mcp-sunuculari/" + mcpSecili.id, { method: "DELETE" }); mcpSecili = null; await mcpYenile(); }
     catch (err) { hataYaz($("mcpHata"), err.message); }
+  });
+
+  // ------------------------------------------------ agent: bilgi tabanı seçimi
+  let bilgiListesi = [], seciliBilgi = new Set();
+  function bilgiVerisi() {
+    const secili = [...seciliBilgi].sort((x, y) => x - y);
+    return !secili.length && seciliAgent && seciliAgent.bilgi == null ? null : secili;
+  }
+  function bilgiKutulariniCiz() {
+    const duzenler = yonetici(), eklenebilir = bilgiListesi.filter((t) => !seciliBilgi.has(t.id));
+    const sec = $("agBilgiEkle");
+    sec.replaceChildren(el("option", { value: "", text: !bilgiListesi.length ? "Bilgi tabanı yok (Bilgi sekmesinden oluşturun)" : eklenebilir.length ? "+ Bilgi tabanı ekle…" : "Tüm bilgi tabanları eklendi" }),
+      ...eklenebilir.map((t) => el("option", { value: t.id, text: t.ad + " · " + t.kaynak_sayisi + " kaynak" })));
+    sec.value = ""; sec.disabled = !duzenler || !eklenebilir.length; goster(sec, duzenler);
+    const secili = bilgiListesi.filter((t) => seciliBilgi.has(t.id));
+    $("agBilgiler").replaceChildren(...(secili.length ? secili.map((t) => {
+      const kaldir = el("button", { type: "button", class: "ikincil", text: "Kaldır" });
+      kaldir.addEventListener("click", () => { seciliBilgi.delete(t.id); bilgiKutulariniCiz(); testRozetiYenile(); });
+      return el("div", { class: "mcp-kart" }, el("div", { class: "ust" }, el("span", { text: "📚" }), el("b", { text: t.ad, title: t.aciklama || "" }),
+        el("span", { class: "rozet", text: t.parca_sayisi + " parça" }), duzenler ? kaldir : null));
+    }) : [el("div", { class: "yardim", text: "Bilgi tabanı yok; agent yalnızca kişilik metnindeki bilgiyi kullanır." })]));
+  }
+  $("agBilgiEkle").addEventListener("change", () => {
+    const id = Number($("agBilgiEkle").value); if (!id) return;
+    seciliBilgi.add(id); bilgiKutulariniCiz(); testRozetiYenile();
+  });
+
+  // ------------------------------------------------ bilgi tabanları
+  let btler = [], btSecili = null, kyTur = "sss";
+  const TUR_IKON = { sss: "❓", metin: "📝", dosya: "📄", url: "🌐" };
+  const DURUM_ROZET = { isleniyor: ["İşleniyor", "r-acc nabiz"], hazir: ["Hazır", "r-ok"], hata: ["Hata", "r-bad"] };
+  async function btYenile(seciliId) {
+    try { btler = await api("/api/v1/bilgi-tabanlari"); } catch (err) { return hataYaz($("btHata"), err.message); }
+    const hedef = seciliId ?? (btSecili && btSecili.id) ?? (btler[0] && btler[0].id);
+    btListesiCiz(hedef);
+    if (hedef != null && btler.some((x) => x.id === hedef)) await btAc(hedef); else btFormu(null);
+  }
+  function btListesiCiz(seciliId) {
+    $("btListe").replaceChildren(...btler.map((t) => {
+      const b = el("button", { type: "button", class: "ag-oge" + (t.id === seciliId ? " secili" : "") },
+        el("b", {}, "📚 " + t.ad), el("small", { text: t.kaynak_sayisi + " kaynak · " + t.parca_sayisi + " parça" }),
+        el("small", { text: t.kullanan_agentlar.length ? "Kullanan: " + t.kullanan_agentlar.join(", ") : "Kullanan agent yok" }));
+      b.addEventListener("click", () => { btListesiCiz(t.id); btAc(t.id); });
+      return b;
+    }));
+    if (!btler.length) $("btListe").append(el("div", { class: "bos", text: "Henüz bilgi tabanı yok." }));
+  }
+  async function btAc(id) {
+    hataYaz($("btHata"), ""); hataYaz($("btBilgi"), "");
+    let t; try { t = await api("/api/v1/bilgi-tabanlari/" + id); } catch (err) { return hataYaz($("btHata"), err.message); }
+    btFormu(t);
+  }
+  function btFormu(t) {
+    btSecili = t; const yeni = !t, duzenler = yonetici();
+    $("btBaslik").textContent = yeni ? "Yeni bilgi tabanı" : t.ad;
+    $("btRozetler").replaceChildren(...(yeni ? [] : [el("span", { class: "rozet", text: t.parca_sayisi + " parça" })]));
+    $("btAd").value = t ? t.ad : ""; $("btAciklama").value = (t && t.aciklama) || ""; $("btBulunamazsa").value = (t && t.bulunamazsa) || "";
+    $("btSonuc").value = String(t ? t.sonuc_sayisi : 4); $("btClaude").checked = !!(t && t.claude_sirala);
+    for (const e of $("btForm").querySelectorAll("input, select")) e.disabled = !duzenler;
+    goster($("btSaltOkunur"), !duzenler); goster($("btKaydet"), duzenler); goster($("btSil"), duzenler && !yeni);
+    $("btKaydet").textContent = yeni ? "Oluştur" : "Kaydet";
+    goster($("btKaynakKart"), duzenler && !yeni);
+    goster($("btAraForm").closest(".kart"), !yeni); goster($("btKaynaklar").closest(".kart"), !yeni);
+    $("btSonuclar").replaceChildren();
+    kaynaklariCiz();
+  }
+  function kaynaklariCiz() {
+    const t = btSecili, kutu = $("btKaynaklar"), duzenler = yonetici();
+    clearTimeout(zamanlayicilar.bilgi);
+    if (!t) return;
+    $("btKaynakSayisi").textContent = t.kaynaklar.length;
+    if (!t.kaynaklar.length) { kutu.replaceChildren(el("div", { class: "bos", text: "Henüz kaynak yok. Yukarıdan SSS, metin, dosya ya da web sayfası ekleyin." })); return; }
+    kutu.replaceChildren(...t.kaynaklar.map((k) => {
+      const [dAd, dSinif] = DURUM_ROZET[k.durum] || [k.durum, ""];
+      const ayrinti = el("div", { class: "kaynak-ayrinti gizli" });
+      const btnParca = el("button", { type: "button", class: "ikincil", text: "Göster" });
+      const btnYenile = el("button", { type: "button", class: "ikincil", text: "Yenile", title: "Yeniden işle (web sayfasını yeniden indirir)" });
+      const btnSil = el("button", { type: "button", class: "ikincil tehlike", text: "Sil" });
+      btnParca.addEventListener("click", async () => {
+        if (!ayrinti.classList.contains("gizli")) { goster(ayrinti, false); return; }
+        let parcalar = []; try { parcalar = await api("/api/v1/bilgi-kaynaklari/" + k.id + "/parcalar"); } catch {}
+        ayrinti.replaceChildren(...(k.tur === "sss" && duzenler ? [sssDuzenleyici(k)] : []),
+          ...(k.url ? [el("div", { class: "yardim", text: k.url + (k.derinlik ? " (bağlantılı sayfalarla)" : "") })] : []),
+          ...parcalar.map((x) => el("div", { class: "parca" }, el("b", { text: x.baslik || "" }), "\n" + x.metin, x.sesli ? el("div", { class: "ses", text: "🔊 Seslendirmeye uygun hali: " + x.sesli }) : null)),
+          ...(!parcalar.length ? [el("div", { class: "yardim", text: "Parça yok." })] : []));
+        goster(ayrinti, true);
+      });
+      btnYenile.addEventListener("click", async () => { try { await api("/api/v1/bilgi-kaynaklari/" + k.id + "/yenile", { method: "POST" }); await btAc(t.id); } catch (err) { hataYaz($("btHata"), err.message); } });
+      btnSil.addEventListener("click", async () => {
+        if (!confirm("'" + k.ad + "' silinsin mi?")) return;
+        try { await api("/api/v1/bilgi-kaynaklari/" + k.id, { method: "DELETE" }); await btYenile(t.id); } catch (err) { hataYaz($("btHata"), err.message); }
+      });
+      const bilgi = k.durum === "hata" ? k.hata : k.parca_sayisi + " parça · " + k.karakter.toLocaleString("tr-TR") + " karakter" + (k.sesli ? " · 🔊" : "") + " · " + tarihSaat(k.guncelleme);
+      return el("div", { class: "kaynak-satir" },
+        el("div", { class: "kaynak-ozet" }, el("span", { class: "ikon", text: TUR_IKON[k.tur] || "•" }),
+          el("div", {}, el("b", { text: k.ad, title: k.ad }), el("small", { text: bilgi, style: k.durum === "hata" ? "color:var(--bad)" : "" })),
+          el("div", { class: "islemler" }, el("span", { class: "rozet " + dSinif, text: dAd }), btnParca, duzenler && k.tur !== "sss" ? btnYenile : null, duzenler ? btnSil : null)),
+        ayrinti);
+    }));
+    // İşlenen kaynak varsa durumu birkaç saniyede bir yenile
+    if (t.kaynaklar.some((k) => k.durum === "isleniyor")) zamanlayicilar.bilgi = setTimeout(async () => { if (btSecili && btSecili.id === t.id && sekme === "bilgi") { await btAc(t.id); btler = await api("/api/v1/bilgi-tabanlari"); btListesiCiz(t.id); } }, 2000);
+  }
+  function sssDuzenleyici(k) {
+    const soru = el("input", { maxlength: "1000" }), cevap = el("textarea", { maxlength: "5000" });
+    soru.value = k.soru || ""; cevap.value = k.cevap || "";
+    const kaydet = el("button", { type: "button", class: "birincil", text: "SSS'yi güncelle" });
+    kaydet.addEventListener("click", async () => {
+      try { await api("/api/v1/bilgi-kaynaklari/" + k.id, { method: "PUT", body: JSON.stringify({ tur: "sss", soru: soru.value, cevap: cevap.value, sesli: k.sesli }) }); await btAc(btSecili.id); }
+      catch (err) { hataYaz($("btHata"), err.message); }
+    });
+    return el("div", { style: "display:grid;gap:6px" }, el("label", { text: "Soru" }), soru, el("label", { text: "Cevap" }), cevap, el("div", {}, kaydet));
+  }
+  $("btYeni").addEventListener("click", () => {
+    if (!yonetici()) return hataYaz($("btHata"), "Bilgi tabanını yalnızca yöneticiler oluşturabilir.");
+    btListesiCiz(null); btFormu(null); $("btAd").focus();
+  });
+  $("btForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); hataYaz($("btHata"), ""); hataYaz($("btBilgi"), "");
+    const veri = { ad: $("btAd").value.trim(), aciklama: $("btAciklama").value.trim() || null, sonuc_sayisi: Number($("btSonuc").value),
+      claude_sirala: $("btClaude").checked, bulunamazsa: $("btBulunamazsa").value.trim() || null };
+    try {
+      const t = btSecili ? await api("/api/v1/bilgi-tabanlari/" + btSecili.id, { method: "PUT", body: JSON.stringify(veri) })
+        : await api("/api/v1/bilgi-tabanlari", { method: "POST", body: JSON.stringify(veri) });
+      await btYenile(t.id); hataYaz($("btBilgi"), "Kaydedildi.");
+    } catch (err) { hataYaz($("btHata"), err.message); }
+  });
+  $("btSil").addEventListener("click", async () => {
+    if (!btSecili || !confirm(btSecili.ad + " ve tüm kaynakları silinsin mi? Bu bilgi tabanını kullanan agent'lar artık erişemez.")) return;
+    try { await api("/api/v1/bilgi-tabanlari/" + btSecili.id, { method: "DELETE" }); btSecili = null; await btYenile(); } catch (err) { hataYaz($("btHata"), err.message); }
+  });
+  $("kyForm").querySelector(".secim").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-ktur]"); if (!b) return;
+    kyTur = b.dataset.ktur;
+    for (const x of $("kyForm").querySelectorAll("button[data-ktur]")) x.classList.toggle("secili", x === b);
+    for (const d of $("kyForm").querySelectorAll("[data-kalan]")) goster(d, d.dataset.kalan === kyTur);
+    hataYaz($("kyHata"), "");
+  });
+  const dosyaOku = (f) => new Promise((coz, red) => { const r = new FileReader(); r.onload = () => coz(String(r.result).split(",")[1] || ""); r.onerror = () => red(new Error("Dosya okunamadı")); r.readAsDataURL(f); });
+  $("kyForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); hataYaz($("kyHata"), "");
+    if (!btSecili) return;
+    const veri = { tur: kyTur, sesli: $("kySesli").checked };
+    if (kyTur === "sss") Object.assign(veri, { soru: $("kySoru").value.trim(), cevap: $("kyCevap").value.trim() });
+    if (kyTur === "metin") Object.assign(veri, { ad: $("kyMetinAd").value.trim() || null, metin: $("kyMetin").value });
+    if (kyTur === "url") Object.assign(veri, { url: $("kyUrl").value.trim(), derinlik: Number($("kyDerinlik").value) });
+    const btn = $("kyEkle"); btn.disabled = true;
+    try {
+      if (kyTur === "dosya") {
+        const f = $("kyDosya").files[0];
+        if (!f) throw new Error("Dosya seçin.");
+        if (f.size > 10 * 1024 * 1024) throw new Error("Dosya en fazla 10 MB olabilir.");
+        Object.assign(veri, { dosya_adi: f.name, dosya_b64: await dosyaOku(f) });
+      }
+      await api("/api/v1/bilgi-tabanlari/" + btSecili.id + "/kaynaklar", { method: "POST", body: JSON.stringify(veri) });
+      for (const id of ["kySoru", "kyCevap", "kyMetinAd", "kyMetin", "kyUrl", "kyDosya"]) $(id).value = "";
+      await btYenile(btSecili.id);
+    } catch (err) { hataYaz($("kyHata"), err.message); }
+    finally { btn.disabled = false; }
+  });
+  $("btAraForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const sorgu = $("btSorgu").value.trim(); if (!sorgu || !btSecili) return;
+    const kutu = $("btSonuclar"); kutu.replaceChildren(el("div", { class: "yardim", text: "Aranıyor…" }));
+    let r; try { r = await api("/api/v1/bilgi-tabanlari/" + btSecili.id + "/ara", { method: "POST", body: JSON.stringify({ sorgu }) }); }
+    catch (err) { kutu.replaceChildren(el("div", { class: "hata", text: err.message })); return; }
+    const ust = el("div", { class: "yardim", text: "Aranan: " + (r.onekler || []).map((o) => o + "*").join(", ") + " · " + r.yontem + " · " + r.sure_ms + " ms" + (r.siralama && r.siralama.maliyet != null ? " · Claude sıraladı ($" + r.siralama.maliyet + ")" : "") });
+    if (!r.sonuclar.length) { kutu.replaceChildren(ust, el("div", { class: "bos", text: "Sonuç yok. Agent bu durumda bilmediğini söyler." })); return; }
+    const enYuksek = Math.max(...r.sonuclar.map((x) => x.skor)) || 1;
+    kutu.replaceChildren(ust, ...r.sonuclar.map((x, i) => el("div", { class: "sonuc-kart" },
+      el("div", { style: "display:flex;justify-content:space-between;gap:8px" }, el("b", { text: (i + 1) + ". " + (TUR_IKON[x.tur] || "") + " " + x.kaynak }), el("span", { class: "rozet", text: "skor " + x.skor.toFixed(3) })),
+      el("div", { class: "skor" }, el("i", { style: "width:" + Math.round(100 * x.skor / enYuksek) + "%" })),
+      el("div", { class: "yardim", text: x.baslik || "" }), el("div", { text: x.metin.length > 400 ? x.metin.slice(0, 400) + "…" : x.metin }))));
   });
 
   // ------------------------------------------------ kullanıcılar (yönetici)

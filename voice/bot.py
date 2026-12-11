@@ -63,6 +63,7 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 from analiz import gorusmeyi_degerlendir
+from bilgi import arama_araci
 from guardlar import CikisDenetimi, Denetci, GirisDenetimi
 from maliyet import KullanimSayaci
 from prompts import (
@@ -417,6 +418,18 @@ async def run_bot(
             *(mcp_araclari.standard_tools if mcp_araclari else []),
             BITIR_ARACI,
             *(kriz_araclari(kriz_durum if kriz_durum is not None else {}) if kriz else []),
+            *(
+                [
+                    arama_araci(
+                        agent["_bilgi"],
+                        olay=lambda tur, ad, ayrinti: denetci.sistem_olayi(
+                            tur, ad, ayrinti, "arama", "arandı"
+                        ),
+                    )
+                ]
+                if agent.get("_bilgi")
+                else []
+            ),
         ]
     )
     context = LLMContext(tools=araclar)

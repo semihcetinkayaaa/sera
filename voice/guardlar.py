@@ -384,16 +384,18 @@ class Denetci:
                 eslesme.append((g, ihlal))
         return eslesme
 
-    def sistem_olayi(self, tur: str, ad: str, ayrinti: str) -> None:
-        """Guard dışı ama kaydı tutulan olaylar (ör. yedek modele geçiş)."""
+    def sistem_olayi(
+        self, tur: str, ad: str, ayrinti: str, yon: str = "llm", aksiyon: str = "devreye girdi"
+    ) -> None:
+        """Guard dışı ama kaydı tutulan olaylar (ör. yedek modele geçiş, bilgi tabanı araması)."""
         olay = {
             "sn": round(time.time() - self._baslangic, 1),
             "tur": tur,
             "ad": ad,
-            "yon": "llm",
-            "aksiyon": "devreye girdi",
+            "yon": yon,
+            "aksiyon": aksiyon,
             "kaynak": "sistem",
-            "ayrinti": ayrinti[:200],
+            "ayrinti": ayrinti[:300],
             "metin": "",
         }
         self.olaylar.append(olay)

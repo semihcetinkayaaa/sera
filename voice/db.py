@@ -86,6 +86,7 @@ class Agent(Taban):
     mcp_purpleline: Mapped[bool] = mapped_column(Boolean, default=True)
     araclar: Mapped[list[Any] | None] = mapped_column(default=None)  # izinli araç adları; None = hepsi
     llm: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # yedek model, efor, azami token
+    bilgi: Mapped[list[Any] | None] = mapped_column(default=None)  # kullandığı bilgi tabanları
     mcp: Mapped[list[Any] | None] = mapped_column(
         default=None
     )  # kullanılan MCP sunucu kimlikleri; None = hepsi
@@ -124,6 +125,65 @@ class McpSunucusu(Taban):
     son_senkron: Mapped[datetime | None] = mapped_column(default=None)
     olusturma: Mapped[datetime] = mapped_column(default=simdi)
     guncelleme: Mapped[datetime] = mapped_column(default=simdi)
+
+
+class BilgiTabani(Taban):
+    """Agent'ların aradığı bilgi tabanı (SSS, belgeler, web sayfaları); agent'lar arasında paylaşılır."""
+
+    __tablename__ = "bilgi_tabanlari"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ad: Mapped[str] = mapped_column(String(80), unique=True)
+    aciklama: Mapped[str | None] = mapped_column(
+        String(500), default=None
+    )  # model "ne zaman kullanılır" diye okur
+    sonuc_sayisi: Mapped[int] = mapped_column(Integer, default=4)
+    claude_sirala: Mapped[bool] = mapped_column(Boolean, default=False)
+    bulunamazsa: Mapped[str | None] = mapped_column(String(300), default=None)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleme: Mapped[datetime] = mapped_column(default=simdi)
+
+
+class BilgiKaynagi(Taban):
+    """Bilgi tabanına eklenen tek bir kaynak: SSS maddesi, dosya, web sayfası ya da düz metin."""
+
+    __tablename__ = "bilgi_kaynaklari"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    taban_id: Mapped[int] = mapped_column(ForeignKey("bilgi_tabanlari.id", ondelete="CASCADE"), index=True)
+    tur: Mapped[str] = mapped_column(String(10))  # sss | dosya | url | metin
+    ad: Mapped[str] = mapped_column(String(300))
+    url: Mapped[str | None] = mapped_column(String(1000), default=None)
+    derinlik: Mapped[int] = mapped_column(
+        Integer, default=0
+    )  # web: aynı sitedeki bağlantılar kaç adım izlensin
+    soru: Mapped[str | None] = mapped_column(Text, default=None)
+    cevap: Mapped[str | None] = mapped_column(Text, default=None)
+    ham_metin: Mapped[str | None] = mapped_column(
+        Text, default=None
+    )  # çıkarılan metin (yeniden işlemek için)
+    sesli: Mapped[bool] = mapped_column(Boolean, default=False)  # seslendirmeye uygun hale getir (Claude)
+    durum: Mapped[str] = mapped_column(String(12), default="isleniyor")  # isleniyor | hazir | hata
+    hata: Mapped[str | None] = mapped_column(String(500), default=None)
+    parca_sayisi: Mapped[int] = mapped_column(Integer, default=0)
+    karakter: Mapped[int] = mapped_column(Integer, default=0)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleme: Mapped[datetime] = mapped_column(default=simdi)
+
+
+class BilgiParcasi(Taban):
+    """Aranabilir metin parçası. Postgres'te ayrıca `arama` (tsvector, GIN dizinli) sütunu vardır."""
+
+    __tablename__ = "bilgi_parcalari"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kaynak_id: Mapped[int] = mapped_column(ForeignKey("bilgi_kaynaklari.id", ondelete="CASCADE"), index=True)
+    taban_id: Mapped[int] = mapped_column(Integer, index=True)
+    sira: Mapped[int] = mapped_column(Integer, default=0)
+    baslik: Mapped[str | None] = mapped_column(String(300), default=None)
+    metin: Mapped[str] = mapped_column(Text)
+    sesli: Mapped[str | None] = mapped_column(Text, default=None)  # seslendirmeye uygun hali
+    arama_metni: Mapped[str] = mapped_column(Text)  # Türkçe küçük harfe çevrilmiş başlık + metin
 
 
 class AgentSurumu(Taban):

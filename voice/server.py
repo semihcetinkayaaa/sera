@@ -40,6 +40,7 @@ from twilio.rest import Client as TwilioClient
 from twilio.twiml.voice_response import Connect, Dial, VoiceResponse
 
 import agentler
+import bilgi
 import mcp_yonetimi
 from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
 from analiz import webhooka_gonder
@@ -92,13 +93,18 @@ async def yasam(app: FastAPI):
 
 async def gorusme_agenti(s: AsyncSession, agent: dict[str, Any]) -> dict[str, Any]:
     """Agent anlık görüntüsüne bu görüşmede kullanılacak MCP sunucularını ekler (yalnızca bellekte)."""
-    return {**agent, "_mcp": await mcp_yonetimi.calisma_sunuculari(s, agent)}
+    return {
+        **agent,
+        "_mcp": await mcp_yonetimi.calisma_sunuculari(s, agent),
+        "_bilgi": await bilgi.calisma_tabanlari(s, agent),
+    }
 
 
 app = FastAPI(title="SERA", docs_url=None, redoc_url=None, openapi_url=None, lifespan=yasam)
 app.include_router(kimlik_yonlendirici)
 app.include_router(agentler.yonlendirici)
 app.include_router(mcp_yonetimi.yonlendirici)
+app.include_router(bilgi.yonlendirici)
 
 
 def maskele(telefon: str) -> str:

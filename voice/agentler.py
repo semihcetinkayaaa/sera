@@ -88,6 +88,7 @@ ALANLAR = (
     "llm",
     "guardlar",
     "mcp",
+    "bilgi",
 )
 
 
@@ -115,6 +116,7 @@ def kod_varsayilani() -> dict[str, Any]:
         "llm": None,
         "guardlar": None,
         "mcp": None,
+        "bilgi": None,
     }
 
 
@@ -176,6 +178,7 @@ class AgentGirdi(BaseModel):
     mcp: list[int] | None = Field(
         default=None, max_length=50, description="MCP sunucu kimlikleri; None: hepsi"
     )
+    bilgi: list[int] | None = Field(default=None, max_length=20, description="Bilgi tabanı kimlikleri")
     guardlar: list[GuardAyari] | None = Field(default=None, max_length=20)
     not_: str | None = Field(default=None, alias="not", max_length=300)
 
