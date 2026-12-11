@@ -129,6 +129,27 @@ class McpSunucusu(Taban):
     guncelleme: Mapped[datetime] = mapped_column(default=simdi)
 
 
+class Kanal(Taban):
+    """SERA'nın görüşme yaptığı dış hat (şimdilik telefon: Twilio). Auth Token şifreli saklanır."""
+
+    __tablename__ = "kanallar"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ad: Mapped[str] = mapped_column(String(80), unique=True)
+    tur: Mapped[str] = mapped_column(String(20), default="twilio")
+    ayarlar: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # account_sid, numara, ...
+    gizli: Mapped[str | None] = mapped_column(Text, default=None)  # şifreli Auth Token
+    varsayilan: Mapped[bool] = mapped_column(Boolean, default=False)
+    aktif: Mapped[bool] = mapped_column(Boolean, default=True)
+    anahtar: Mapped[str | None] = mapped_column(String(20), default=None)  # ortam: Coolify'dan aktarıldı
+    durum: Mapped[str] = mapped_column(String(12), default="bilinmiyor")  # bagli | hata | bilinmiyor
+    hata: Mapped[str | None] = mapped_column(String(500), default=None)
+    bilgi: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # son testte hesap ve numaralar
+    son_test: Mapped[datetime | None] = mapped_column(default=None)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleme: Mapped[datetime] = mapped_column(default=simdi)
+
+
 class BilgiTabani(Taban):
     """Agent'ların aradığı bilgi tabanı (SSS, belgeler, web sayfaları); agent'lar arasında paylaşılır."""
 
@@ -279,6 +300,9 @@ class Arama(Taban):
     agent_id: Mapped[int | None] = mapped_column(ForeignKey("agentlar.id", ondelete="SET NULL"), default=None)
     agent_surum: Mapped[int | None] = mapped_column(Integer, default=None)
     denetim: Mapped[list[Any] | None] = mapped_column(default=None)  # guard olayları
+    # Aramanın yapıldığı telefon kanalı (silinse de adı kalır)
+    kanal_id: Mapped[int | None] = mapped_column(ForeignKey("kanallar.id", ondelete="SET NULL"), default=None)
+    kanal_adi: Mapped[str | None] = mapped_column(String(80), default=None)
 
     baslatan: Mapped[Kullanici | None] = relationship(lazy="joined")
     agent: Mapped[Agent | None] = relationship(lazy="joined")

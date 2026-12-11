@@ -218,6 +218,8 @@
   .nokta.bagli { background: var(--ok); } .nokta.hata { background: var(--bad); }
   .mcp-ust { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   @media (max-width: 700px) { .mcp-ust { grid-template-columns: 1fr; } }
+  .numara-cipleri { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .numara-cipleri button { font-size: 12px; padding: 3px 9px; }
   .baslik-satir { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; margin-bottom: 6px; }
   .uyari-serit { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 9px 12px; font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   .hata-serit { background: var(--bad-soft); color: var(--bad); border-radius: 8px; padding: 9px 12px; font-size: 13px; overflow-wrap: anywhere; }
@@ -325,6 +327,7 @@
       <button type="button" data-sekme="canli" class="secili">Canlı<span id="navSayac" class="sayac gizli"></span></button>
       <button type="button" data-sekme="gecmis">Geçmiş</button>
       <button type="button" data-sekme="agentlar">Agentlar</button>
+      <button type="button" data-sekme="kanallar">Kanallar</button>
       <button type="button" data-sekme="mcp">MCP</button>
       <button type="button" data-sekme="bilgi">Bilgi</button>
       <button type="button" data-sekme="skiller">Skiller</button>
@@ -360,6 +363,7 @@
             <label for="agentSec">Agent</label>
             <select id="agentSec"></select>
             <div id="telefonAlani">
+              <div id="kanalSecKap" class="gizli"><label for="kanalSec">Telefon kanalı</label><select id="kanalSec"></select></div>
               <label for="telefon">Telefon</label>
               <input id="telefon" inputmode="tel" placeholder="+905321234567" autocomplete="off">
             </div>
@@ -651,6 +655,57 @@
       </div>
     </section>
 
+    <!-- KANALLAR -->
+    <section id="sekme-kanallar" class="gizli">
+      <div class="mcp-duzen">
+        <div class="kart">
+          <div class="kart-baslik">Kanallar <button class="ikincil" type="button" id="knYeni">+ Kanal ekle</button></div>
+          <div class="ag-liste" id="knListe"></div>
+        </div>
+        <div class="kart">
+          <div class="kart-baslik"><span id="knBaslik">Kanal</span><span class="ag-ust" id="knRozetler"></span></div>
+          <div id="knSaltOkunur" class="salt-okunur-not gizli">Kanalları yalnızca yöneticiler düzenleyebilir.</div>
+          <form class="icerik" id="knForm" autocomplete="off" style="display:grid;gap:12px">
+            <div class="mcp-ust">
+              <div><label for="knTur">Kanal türü</label>
+                <select id="knTur"><option value="twilio">Telefon — Twilio</option></select></div>
+              <div><label for="knAd">Ad</label><input id="knAd" required minlength="2" maxlength="80" placeholder="ör. Twilio — ABD hattı"></div>
+            </div>
+            <div class="mcp-ust">
+              <div><label for="knSid">Account SID</label><input id="knSid" required placeholder="AC…" maxlength="34" spellcheck="false">
+                <p class="yardim">Twilio Console ana sayfasında, "Account Info" bölümünde.</p></div>
+              <div><label for="knToken">Auth Token</label><input id="knToken" type="password" autocomplete="new-password" maxlength="64" spellcheck="false">
+                <p class="yardim">Şifreli saklanır; kaydettikten sonra yalnızca son 4 karakteri görünür.</p></div>
+            </div>
+            <div class="mcp-ust">
+              <div><label for="knNumara">Arayan numara (Twilio numaranız)</label><input id="knNumara" required inputmode="tel" placeholder="+12025550123" maxlength="20">
+                <div id="knNumaralar" class="numara-cipleri"></div></div>
+              <div><label for="knCalma">Çalma süresi (saniye)</label><input id="knCalma" type="number" min="10" max="60" step="1">
+                <p class="yardim">Bu süre içinde açılmazsa arama "cevapsız" sayılır.</p></div>
+            </div>
+            <div class="mcp-ust">
+              <div><label for="knFiyat">Dakika fiyatı (USD, isteğe bağlı)</label><input id="knFiyat" type="number" min="0" max="5" step="0.0001" placeholder="ör. 0.014">
+                <p class="yardim">Maliyet hesabında kullanılır; Twilio her başlayan dakikayı ücretlendirir.</p></div>
+              <div style="display:grid;gap:6px;align-content:start">
+                <label>&nbsp;</label>
+                <label class="onay" style="margin:0"><input type="checkbox" id="knTelesekreter"> Telesekreter algılansın (düşerse kapat)</label>
+                <label class="onay" style="margin:0"><input type="checkbox" id="knVarsayilan"> Varsayılan kanal (kanal seçilmeyen aramalar, n8n dahil)</label>
+                <label class="onay" style="margin:0"><input type="checkbox" id="knAktif"> Aktif</label>
+              </div>
+            </div>
+            <div class="test-satir" style="flex-wrap:wrap">
+              <button class="birincil" type="submit" id="knKaydet">Kaydet</button>
+              <button class="ikincil" type="button" id="knTest">Bağlantıyı test et</button>
+              <button class="ikincil tehlike" type="button" id="knSil">Sil</button>
+            </div>
+            <div id="knHata" class="hata gizli" style="margin:0"></div>
+            <div id="knBilgi" class="bilgi gizli" style="margin:0"></div>
+            <div id="knDurum"></div>
+          </form>
+        </div>
+      </div>
+    </section>
+
     <!-- MCP -->
     <section id="sekme-mcp" class="gizli">
       <div class="mcp-duzen">
@@ -841,12 +896,14 @@
   function sekmeyeGec(ad) {
     sekme = ad;
     for (const b of $("nav").querySelectorAll("button")) b.classList.toggle("secili", b.dataset.sekme === ad);
-    for (const s of ["canli", "gecmis", "agentlar", "mcp", "bilgi", "skiller", "kullanicilar"]) goster($("sekme-" + s), s === ad);
+    for (const s of ["canli", "gecmis", "agentlar", "kanallar", "mcp", "bilgi", "skiller", "kullanicilar"]) goster($("sekme-" + s), s === ad);
     clearInterval(zamanlayicilar.canli); clearInterval(zamanlayicilar.gecmis);
     if (ad === "canli") { canliYenile(); zamanlayicilar.canli = setInterval(canliYenile, 2000); }
     if (ad === "gecmis") { gecmisYenile(); zamanlayicilar.gecmis = setInterval(gecmisYenile, 15000); }
     if (ad === "kullanicilar") kullanicilariYenile();
     if (ad === "mcp") mcpYenile();
+    if (ad === "kanallar") knYenile();
+    if (ad === "canli") kanalSeciminiYenile();
     if (ad === "bilgi") btYenile();
     if (ad === "skiller") skYenile();
     if (ad === "agentlar") {
@@ -924,6 +981,7 @@
     if (kanal === "telefon") {
       govde.telefon = $("telefon").value.replace(/[\s()-]/g, "");
       if (!/^\+[1-9]\d{7,14}$/.test(govde.telefon)) return hataYaz(hata, "Telefonu ülke koduyla, + ile başlayarak yazın (ör. +905321234567).");
+      if ($("kanalSec").value) govde.kanal_id = Number($("kanalSec").value);
     }
     if ($("alarmVar").checked) {
       const ad = $("alarmAd").value.trim();
@@ -1062,6 +1120,7 @@
     $("dBaslik").textContent = a.alarm ? a.alarm.ad + " (" + a.alarm.onem + ")" : "Alarmsız görüşme";
     const parca = [a.telefon, satirKaynak(a), tarihSaat(a.olusturma)];
     if (a.agent) parca.splice(1, 0, "🤖 " + a.agent.ad + " (s" + a.agent.surum + ")");
+    if (a.kanal) parca.splice(1, 0, "☎️ " + a.kanal.ad);
     if (a.durum === "gorusuluyor" && a.gorusme_baslangic) parca.push("⏱ " + gecen(a.gorusme_baslangic));
     else if (a.sure_sn != null) parca.push(sure(a.sure_sn));
     if (a.arama_sonucu) parca.push(SONUC[a.arama_sonucu] || a.arama_sonucu);
@@ -1612,6 +1671,131 @@
     testSon = a; testDokumCiz(a); testArayuzu("bitti");
     if (a.durum === "bitti") testSonucu(a); else goster($("tSonuc"), false);
   }
+
+  // ------------------------------------------------ kanallar
+  let kanalListesi = [], knSecili = null; // knSecili: ayrıntı ya da null (yeni)
+  const KN_DURUM = { bagli: ["Bağlı", "r-ok"], hata: ["Sorun var", "r-bad"], bilinmiyor: ["Denenmedi", ""] };
+  async function kanalSeciminiYenile() {
+    let v; try { v = await api("/api/v1/kanallar"); } catch { return; }
+    const aktifler = v.kanallar.filter((k) => k.aktif), sec = $("kanalSec"), onceki = sec.value;
+    sec.replaceChildren(...aktifler.map((k) => el("option", { value: k.id, text: k.ad + " · " + k.numara + (k.varsayilan ? " (varsayılan)" : "") })));
+    if (aktifler.some((k) => String(k.id) === onceki)) sec.value = onceki;
+    goster($("kanalSecKap"), aktifler.length > 1); // tek kanal varsa seçim gerekmez
+  }
+  async function knYenile(seciliId) {
+    let v; try { v = await api("/api/v1/kanallar"); } catch (err) { return hataYaz($("knHata"), err.message); }
+    kanalListesi = v.kanallar;
+    const hedef = seciliId ?? (knSecili && knSecili.id) ?? (kanalListesi[0] && kanalListesi[0].id);
+    knListesiCiz(hedef, v.ortam_yedegi);
+    if (hedef != null && kanalListesi.some((x) => x.id === hedef)) await knAc(hedef); else knFormu(null);
+  }
+  function knListesiCiz(seciliId, ortam) {
+    $("knListe").replaceChildren(...kanalListesi.map((k) => {
+      const b = el("button", { type: "button", class: "ag-oge" + (k.id === seciliId ? " secili" : "") + (k.aktif ? "" : " kapali") },
+        el("b", {}, el("span", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "nokta " + k.durum }), "☎️ " + k.ad),
+          !k.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : k.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : null),
+        el("small", { text: "Telefon — Twilio · " + k.numara }),
+        el("small", { text: k.arama_sayisi + " arama" + (k.son_test ? " · test " + tarihSaat(k.son_test) : "") }));
+      b.addEventListener("click", () => { knListesiCiz(k.id); knAc(k.id); });
+      return b;
+    }));
+    if (!kanalListesi.length) $("knListe").append(el("div", { class: "bos", text: ortam
+      ? "Panelde kanal yok. Aramalar şu an Coolify ayarlarındaki Twilio hesabıyla (" + ortam.numara + ") yapılıyor; buradan bir kanal ekleyince o kullanılır."
+      : "Henüz kanal yok. Telefonla arama yapmak için bir Twilio kanalı ekleyin." }));
+  }
+  async function knAc(id) {
+    hataYaz($("knHata"), ""); hataYaz($("knBilgi"), "");
+    let k; try { k = await api("/api/v1/kanallar/" + id); } catch (err) { return hataYaz($("knHata"), err.message); }
+    knFormu(k);
+  }
+  function knFormu(k) {
+    knSecili = k; const yeni = !k, duzenler = yonetici();
+    $("knBaslik").textContent = yeni ? "Yeni kanal" : "☎️ " + k.ad;
+    const [durumAd, durumSinif] = KN_DURUM[(k && k.durum) || "bilinmiyor"] || [k && k.durum, ""];
+    $("knRozetler").replaceChildren(...(yeni ? [] : [
+      el("span", { class: "rozet " + durumSinif, text: durumAd }),
+      k.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : null,
+      k.ortamdan ? el("span", { class: "rozet", text: "Coolify ayarlarından aktarıldı" }) : null].filter(Boolean)));
+    $("knTur").value = "twilio"; $("knAd").value = k ? k.ad : (kanalListesi.length ? "" : "Twilio");
+    $("knSid").value = k ? k.account_sid || "" : ""; $("knToken").value = "";
+    $("knToken").placeholder = k && k.auth_token_maskeli ? "Kayıtlı: " + k.auth_token_maskeli + " (değiştirmek için yazın)" : "32 karakter";
+    $("knToken").required = yeni;
+    $("knNumara").value = k ? k.numara || "" : ""; $("knCalma").value = k ? k.calma_sn : 30;
+    $("knFiyat").value = k && k.dakika_fiyati != null ? k.dakika_fiyati : "";
+    $("knTelesekreter").checked = k ? k.telesekreter : true;
+    $("knVarsayilan").checked = k ? k.varsayilan : !kanalListesi.length; $("knAktif").checked = k ? k.aktif : true;
+    for (const e of $("knForm").querySelectorAll("input, select")) e.disabled = !duzenler;
+    $("knTur").disabled = true; // şimdilik tek tür
+    goster($("knSaltOkunur"), !duzenler); goster($("knKaydet"), duzenler);
+    goster($("knTest"), duzenler && !yeni); goster($("knSil"), duzenler && !yeni);
+    $("knKaydet").textContent = yeni ? "Ekle ve test et" : "Kaydet";
+    knDurumCiz(k);
+  }
+  function knDurumCiz(k) {
+    const durum = [], cipler = [];
+    if (k && k.hata) durum.push(el("div", { class: "hata-serit", text: "Son test: " + k.hata }));
+    const b = k && k.bilgi;
+    if (b) {
+      durum.push(el("div", { class: "yardim", text: "Twilio hesabı: " + b.hesap_adi + " (" + (b.hesap_turu === "Trial" ? "deneme hesabı: yalnızca doğrulanmış numaralar aranabilir" : b.hesap_turu) + ")" + (k.son_test ? " · son test " + tarihSaat(k.son_test) : "") }));
+      if (b.numaralar && b.numaralar.length && yonetici()) {
+        for (const n of b.numaralar) {
+          const c = el("button", { type: "button", class: "ikincil" + (n === $("knNumara").value ? " secili" : ""), text: n, title: "Arayan numara olarak seç" });
+          c.addEventListener("click", () => { $("knNumara").value = n; knDurumCiz(k); });
+          cipler.push(c);
+        }
+      }
+    }
+    if (k && k.arama_sayisi) durum.push(el("div", { class: "yardim", text: "Bu kanaldan yapılan arama: " + k.arama_sayisi }));
+    $("knNumaralar").replaceChildren(...(cipler.length ? [el("span", { class: "yardim", style: "margin:0", text: "Hesaptaki numaralar:" }), ...cipler] : []));
+    $("knDurum").replaceChildren(...durum);
+  }
+  function knGirdisi() {
+    const fiyat = $("knFiyat").value.trim();
+    return {
+      tur: $("knTur").value, ad: $("knAd").value.trim(), account_sid: $("knSid").value.trim(), auth_token: $("knToken").value.trim() || null,
+      numara: $("knNumara").value.replace(/[\s()-]/g, ""), calma_sn: Number($("knCalma").value) || 30,
+      dakika_fiyati: fiyat === "" ? null : Number(fiyat), telesekreter: $("knTelesekreter").checked,
+      varsayilan: $("knVarsayilan").checked, aktif: $("knAktif").checked,
+    };
+  }
+  function knSonucMesaji(k) {
+    if (k.durum === "bagli") return hataYaz($("knBilgi"), "Kaydedildi; Twilio bağlantısı başarılı, " + k.numara + " bu hesapta.");
+    if (k.durum === "hata") return hataYaz($("knHata"), "Kaydedildi ama test başarısız: " + (k.hata || ""));
+    hataYaz($("knBilgi"), "Kaydedildi.");
+  }
+  $("knYeni").addEventListener("click", () => {
+    if (!yonetici()) return hataYaz($("knHata"), "Kanalı yalnızca yöneticiler ekleyebilir.");
+    hataYaz($("knHata"), ""); hataYaz($("knBilgi"), ""); knListesiCiz(null); knFormu(null); $("knAd").focus();
+  });
+  $("knForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); hataYaz($("knHata"), ""); hataYaz($("knBilgi"), "");
+    const yeni = !knSecili, btn = $("knKaydet"); btn.disabled = true; btn.textContent = yeni ? "Test ediliyor…" : "Kaydediliyor…";
+    try {
+      const k = yeni
+        ? await api("/api/v1/kanallar", { method: "POST", body: JSON.stringify(knGirdisi()) })
+        : await api("/api/v1/kanallar/" + knSecili.id, { method: "PUT", body: JSON.stringify(knGirdisi()) });
+      await knYenile(k.id); knSonucMesaji(k); kanalSeciminiYenile();
+    } catch (err) { hataYaz($("knHata"), err.message); }
+    finally { btn.disabled = false; btn.textContent = knSecili ? "Kaydet" : "Ekle ve test et"; }
+  });
+  $("knTest").addEventListener("click", async () => {
+    if (!knSecili) return;
+    const btn = $("knTest"); btn.disabled = true; btn.textContent = "Test ediliyor…"; hataYaz($("knHata"), ""); hataYaz($("knBilgi"), "");
+    try {
+      const k = await api("/api/v1/kanallar/" + knSecili.id + "/test", { method: "POST" });
+      await knYenile(k.id);
+      if (k.durum === "bagli") hataYaz($("knBilgi"), "Bağlantı başarılı: " + k.bilgi.hesap_adi + ", " + k.numara + " bu hesapta.");
+      else hataYaz($("knHata"), "Test başarısız: " + (k.hata || ""));
+    } catch (err) { hataYaz($("knHata"), err.message); }
+    finally { btn.disabled = false; btn.textContent = "Bağlantıyı test et"; }
+  });
+  $("knSil").addEventListener("click", async () => {
+    if (!knSecili) return;
+    const son = kanalListesi.length === 1;
+    if (!confirm(knSecili.ad + " silinsin mi?" + (son ? " Bu son kanal: silinince aramalar Coolify'daki Twilio ayarlarıyla yapılır (yoksa arama başlatılamaz)." : knSecili.varsayilan ? " Varsayılan kanal başka bir aktif kanala geçer." : ""))) return;
+    try { await api("/api/v1/kanallar/" + knSecili.id, { method: "DELETE" }); knSecili = null; await knYenile(); kanalSeciminiYenile(); }
+    catch (err) { hataYaz($("knHata"), err.message); }
+  });
 
   // ------------------------------------------------ MCP sunucuları
   let mcpler = [], mcpSecili = null; // mcpSecili: ayrıntı ya da null (yeni)

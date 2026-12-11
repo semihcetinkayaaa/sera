@@ -36,12 +36,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from twilio.request_validator import RequestValidator
-from twilio.rest import Client as TwilioClient
 from twilio.twiml.voice_response import Connect, Dial, VoiceResponse
 
 import agentler
 import alt_agentler
 import bilgi
+import kanallar
 import mcp_yonetimi
 import skiller
 from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
@@ -90,6 +90,10 @@ async def yasam(app: FastAPI):
             await mcp_yonetimi.ortamdan_icere_aktar(s)
         except Exception as e:  # MCP içe aktarma sunucunun açılmasını engellemesin
             logger.error("MCP sunucuları içe aktarılamadı: {}", e)
+        try:
+            await kanallar.ortamdan_icere_aktar(s)
+        except Exception as e:  # kanal içe aktarma da açılışı engellemesin
+            logger.error("Twilio kanalı içe aktarılamadı: {}", e)
     yield
 
 
@@ -120,14 +124,11 @@ app.include_router(agentler.yonlendirici)
 app.include_router(mcp_yonetimi.yonlendirici)
 app.include_router(bilgi.yonlendirici)
 app.include_router(skiller.yonlendirici)
+app.include_router(kanallar.yonlendirici)
 
 
 def maskele(telefon: str) -> str:
     return telefon[:4] + "*" * max(len(telefon) - 6, 0) + telefon[-2:]
-
-
-def twilio() -> TwilioClient:
-    return TwilioClient(ayar("TWILIO_ACCOUNT_SID"), ayar("TWILIO_AUTH_TOKEN"))
 
 
 def genel_adres() -> str:
@@ -154,7 +155,9 @@ async def twilio_imzasi(request: Request) -> dict[str, str]:
     form = {k: str(v) for k, v in (await request.form()).items()}
     url = genel_adres() + request.url.path  # vekil sunucu arkasında request.url http olabilir
     imza = request.headers.get("X-Twilio-Signature", "")
-    if not RequestValidator(ayar("TWILIO_AUTH_TOKEN")).validate(url, form, imza):
+    async with OturumYapici() as s:
+        anahtarlar = await kanallar.imza_anahtarlari(s)  # her kanalın hesabı kendi token'ıyla imzalar
+    if not any(RequestValidator(t).validate(url, form, imza) for t in anahtarlar):
         logger.warning("Twilio imzası geçersiz: {}", request.url.path)
         raise HTTPException(status_code=403, detail="Geçersiz imza")
     return form
@@ -186,6 +189,7 @@ def gorunum(a: Arama, dokum: bool = False) -> dict[str, Any]:
         "katilim": a.katilim,
         "kriz": a.kriz,
         "denetim": a.denetim if a.denetim is not None else calisma.get("denetim"),
+        "kanal": {"id": a.kanal_id, "ad": a.kanal_adi} if a.kanal_adi else None,
         "agent": (
             {"id": a.agent_id, "ad": a.agent.ad if a.agent else "(silinmiş)", "surum": a.agent_surum}
             if a.agent_id
@@ -197,8 +201,7 @@ def gorunum(a: Arama, dokum: bool = False) -> dict[str, Any]:
     return sonuc
 
 
-def twilio_maliyeti(sure_sn: int | None) -> float | None:
-    fiyat = ayar("FIYAT_TWILIO_DK")
+def twilio_maliyeti(sure_sn: int | None, fiyat: float | None) -> float | None:
     if not fiyat or sure_sn is None:
         return None
     return math.ceil(int(sure_sn) / 60) * float(fiyat)  # Twilio başlayan her dakikayı ücretlendirir
@@ -222,7 +225,8 @@ async def sonuclandir(gid: str) -> None:
         else:
             a.karar = "ulasilamadi"
         maliyet = dict((kayit or {}).get("maliyet") or {"para_birimi": "USD", "kalemler": {}, "toplam": 0.0})
-        if (tutar := twilio_maliyeti(a.twilio_sure_sn)) is not None:
+        kanal = await kanallar.kanal_getir(s, a.kanal_id) if a.twilio_sure_sn is not None else None
+        if (tutar := twilio_maliyeti(a.twilio_sure_sn, kanal and kanal.dakika_fiyati)) is not None:
             maliyet["kalemler"] = {**maliyet.get("kalemler", {}), "telefon (Twilio)": round(tutar, 6)}
             maliyet["toplam"] = round(maliyet.get("toplam", 0.0) + tutar, 6)
         if kayit:
@@ -300,6 +304,7 @@ class AramaIstegi(BaseModel):
         default=None, max_length=60, description="Selamlamada kullanılır: 'Merhaba Ayşe'"
     )
     agent_id: int | None = Field(default=None, description="Görüşmeyi yapacak agent (boşsa varsayılan)")
+    kanal_id: int | None = Field(default=None, description="Telefon kanalı (boşsa varsayılan)")
 
 
 @app.get("/health")
@@ -314,14 +319,17 @@ async def arama_baslat(
     telefon = re.sub(r"[\s()-]", "", istek.telefon)
     if not E164.match(telefon):
         raise HTTPException(status_code=422, detail="Telefon E.164 biçiminde olmalı (ör. +905321234567)")
-    if not (genel_adres() and ayar("TWILIO_NUMARA")):
-        raise HTTPException(status_code=503, detail="SERA_PUBLIC_URL / TWILIO_NUMARA ayarlı değil")
+    if not genel_adres():
+        raise HTTPException(status_code=503, detail="SERA_PUBLIC_URL ayarlı değil")
+    kanal = await kanallar.arama_kanali_sec(s, istek.kanal_id)
     agent = await gorusme_agenti(s, await agent_sec(s, istek.agent_id))
 
     a = Arama(
         kaynak=k.kaynak,
         agent_id=agent["id"],
         agent_surum=agent["surum"],
+        kanal_id=kanal.id,
+        kanal_adi=kanal.ad,
         baslatan_id=k.kullanici.id if k.kullanici else None,
         telefon_maskeli=maskele(telefon),
         alarm=(
@@ -333,31 +341,31 @@ async def arama_baslat(
     s.add(a)
     await s.commit()
     gid, gizli = a.id, secrets.token_urlsafe(24)
-    CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": [], "agent": agent}
+    CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": [], "agent": agent, "kanal": kanal}
 
     ws_adresi = re.sub(r"^http", "ws", genel_adres()) + f"/ws/{gid}/{gizli}"  # https → wss
     twiml = VoiceResponse()
     baglan = Connect()
     baglan.stream(url=ws_adresi)
     twiml.append(baglan)
-    await twilio_aramasi(gid, telefon, twiml)
+    await twilio_aramasi(gid, telefon, twiml, kanal)
     kim = k.kullanici.eposta if k.kullanici else "API"
-    logger.info("📞 Arama başlatıldı {} → {} ({})", gid[:8], maskele(telefon), kim)
+    logger.info("📞 Arama başlatıldı {} → {} ({}, kanal {})", gid[:8], maskele(telefon), kim, kanal.ad)
     return gorunum(await arama_getir(gid))
 
 
-async def twilio_aramasi(gid: str, telefon: str, twiml: VoiceResponse) -> None:
+async def twilio_aramasi(gid: str, telefon: str, twiml: VoiceResponse, kanal: kanallar.TelefonKanali) -> None:
     """Twilio ile aramayı başlatır (durum ve telesekreter geri çağrılarıyla). Hata olursa kaydı kapatır."""
     secenekler: dict[str, Any] = {
         "to": telefon,
-        "from_": ayar("TWILIO_NUMARA"),
+        "from_": kanal.numara,
         "twiml": str(twiml),
-        "timeout": int(ayar("CALMA_SN", "30")),
+        "timeout": kanal.calma_sn,
         "status_callback": f"{genel_adres()}/twilio/durum/{gid}",
         "status_callback_event": ["initiated", "ringing", "answered", "completed"],
         "status_callback_method": "POST",
     }
-    if ayar("TWILIO_AMD", "1") == "1":
+    if kanal.telesekreter:
         # Telesekreter algılama (arka planda): görüşme hemen başlar, sonuç birkaç saniye sonra gelir
         secenekler |= {
             "machine_detection": "Enable",
@@ -366,7 +374,7 @@ async def twilio_aramasi(gid: str, telefon: str, twiml: VoiceResponse) -> None:
             "async_amd_status_callback_method": "POST",
         }
     try:
-        cagri = await asyncio.to_thread(twilio().calls.create, **secenekler)
+        cagri = await asyncio.to_thread(kanal.istemci().calls.create, **secenekler)
     except Exception as e:
         logger.error("Twilio araması başlatılamadı ({}): {}", maskele(telefon), e)
         await guncelle(gid, arama_sonucu="basarisiz", hata=str(e)[:500])
@@ -396,6 +404,7 @@ class KrizDavetIstegi(BaseModel):
     kriz: Kriz
     geri_bildirim_url: str | None = Field(default=None, max_length=500)
     agent_id: int | None = Field(default=None, description="Görüşmeyi yapacak agent (boşsa varsayılan)")
+    kanal_id: int | None = Field(default=None, description="Telefon kanalı (boşsa varsayılan)")
 
 
 def konferans(twiml: VoiceResponse, oda: str) -> None:
@@ -423,18 +432,21 @@ async def kriz_daveti(
     telefon = re.sub(r"[\s()-]", "", istek.telefon)
     if not E164.match(telefon):
         raise HTTPException(status_code=422, detail="Telefon E.164 biçiminde olmalı (ör. +905321234567)")
-    if not (genel_adres() and ayar("TWILIO_NUMARA")):
-        raise HTTPException(status_code=503, detail="SERA_PUBLIC_URL / TWILIO_NUMARA ayarlı değil")
+    if not genel_adres():
+        raise HTTPException(status_code=503, detail="SERA_PUBLIC_URL ayarlı değil")
     url = istek.geri_bildirim_url
     yerel = bool(url and re.match(r"^http://(localhost|127\.0\.0\.1)[:/]", url))
     if url and not (url.startswith("https://") or (yerel and not genel_adres().startswith("https"))):
         raise HTTPException(status_code=422, detail="geri_bildirim_url https olmalı")
     kriz = istek.kriz.model_dump()
+    kanal = await kanallar.arama_kanali_sec(s, istek.kanal_id)
     agent = await gorusme_agenti(s, await agent_sec(s, istek.agent_id))
     a = Arama(
         kaynak=k.kaynak,
         agent_id=agent["id"],
         agent_surum=agent["surum"],
+        kanal_id=kanal.id,
+        kanal_adi=kanal.ad,
         baslatan_id=k.kullanici.id if k.kullanici else None,
         telefon_maskeli=maskele(telefon),
         tur="kriz",
@@ -454,19 +466,19 @@ async def kriz_daveti(
     twiml = VoiceResponse()
     if istek.dogrudan:
         # Konuşma yok: kısa bir anonsla doğrudan hatta
-        CANLI[gid] = {"gizli": secrets.token_urlsafe(24), "ws_baglandi": False, "canli": []}
+        CANLI[gid] = {"gizli": secrets.token_urlsafe(24), "ws_baglandi": False, "canli": [], "kanal": kanal}
         twiml.say(
             f"Kriz hattına bağlanıyorsunuz: {istek.kriz.baslik}.", voice="Polly.Filiz", language="tr-TR"
         )
     else:
         gizli = secrets.token_urlsafe(24)
-        CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": [], "agent": agent}
+        CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": [], "agent": agent, "kanal": kanal}
         baglan = Connect()
         baglan.stream(url=re.sub(r"^http", "ws", genel_adres()) + f"/ws/{gid}/{gizli}")
         twiml.append(baglan)
     # SERA görüşmeyi "bağla" diyerek bitirirse ses akışı kapanır ve Twilio bir sonraki adıma geçer: konferans
     konferans(twiml, istek.oda)
-    await twilio_aramasi(gid, telefon, twiml)
+    await twilio_aramasi(gid, telefon, twiml, kanal)
     logger.info(
         "🆘 Kriz hattı daveti {} → {} (oda {}, {})",
         gid[:8],
@@ -491,7 +503,9 @@ async def kriz_hat_islemi(
         raise HTTPException(status_code=404, detail="Kriz hattı görüşmesi bulunamadı")
     if a.katilim != "katildi" or not (a.konferans_sid and a.twilio_sid):
         raise HTTPException(status_code=409, detail="Kişi şu an kriz hattında değil")
-    katilimci = twilio().conferences(a.konferans_sid).participants(a.twilio_sid)
+    if not (kanal := await kanallar.kanal_getir(s, a.kanal_id)):
+        raise HTTPException(status_code=503, detail="Bu aramanın telefon kanalı artık yok")
+    katilimci = kanal.istemci().conferences(a.konferans_sid).participants(a.twilio_sid)
     try:
         if istek.islem == "cikar":
             await asyncio.to_thread(katilimci.delete)
@@ -890,7 +904,9 @@ async def twilio_amd(gid: str, form: dict[str, str] = Depends(twilio_imzasi)) ->
     if kim.startswith("machine") or kim == "fax":
         alanlar["arama_sonucu"] = "telesekreter"
         try:
-            await asyncio.to_thread(twilio().calls(a.twilio_sid).update, status="completed")
+            async with OturumYapici() as s:
+                kanal = await kanallar.kanal_getir(s, a.kanal_id)
+            await asyncio.to_thread(kanal.istemci().calls(a.twilio_sid).update, status="completed")
         except Exception as e:
             logger.error("Telesekreterdeki arama kapatılamadı: {}", e)
     await guncelle(gid, **alanlar)
@@ -955,12 +971,16 @@ async def ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
     _, call_data = await parse_telephony_websocket(websocket)
     kriz_durum: dict = {}
     calisma["kriz_durum"] = kriz_durum
+    kanal = calisma.get("kanal")
+    if kanal is None:
+        async with OturumYapici() as s:
+            kanal = await kanallar.kanal_getir(s, a.kanal_id)
     serializer_sinifi = KrizSerializer if a.tur == "kriz" else TwilioFrameSerializer
     serializer = serializer_sinifi(
         stream_sid=call_data["stream_id"],
         call_sid=call_data["call_id"],
-        account_sid=ayar("TWILIO_ACCOUNT_SID"),
-        auth_token=ayar("TWILIO_AUTH_TOKEN"),
+        account_sid=kanal.account_sid if kanal else "",
+        auth_token=kanal.auth_token if kanal else "",
         **({"kriz_durum": kriz_durum} if a.tur == "kriz" else {}),
     )
     transport = FastAPIWebsocketTransport(
@@ -1002,9 +1022,8 @@ async def ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
 
 if __name__ == "__main__":
     anahtarlari_kontrol_et()
-    telefon_ayarlari = ("SERA_PUBLIC_URL", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_NUMARA")
-    if eksik := [ad for ad in telefon_ayarlari if not ayar(ad)]:
-        logger.warning("Telefon için eksik ayar: {} (arama başlatılamaz)", ", ".join(eksik))
+    if not ayar("SERA_PUBLIC_URL"):
+        logger.warning("SERA_PUBLIC_URL ayarlı değil: telefon araması başlatılamaz")
     if 0 < len(ayar("SERA_API_TOKEN")) < 32:
         logger.warning("SERA_API_TOKEN en az 32 karakter olmalı; entegrasyon istekleri reddedilecek")
     uvicorn.run(app, host=ayar("HOST", "0.0.0.0"), port=int(ayar("PORT", "8000")), log_level="info")
