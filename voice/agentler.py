@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from alt_agentler import AltAgentBaglantisi
@@ -132,24 +132,21 @@ async def varsayilani_hazirla(s: AsyncSession) -> None:
         return
     v = {
         **kod_varsayilani(),
-        "aciklama": "Nöbet ve alarm asistanı. Agent seçilmeden yapılan aramalar (n8n) varsayılanla yapılır.",
+        "aciklama": "Nöbet ve alarm asistanı.",
     }
-    a = Agent(**{k: v[k] for k in ALANLAR}, varsayilan=True)
+    a = Agent(**{k: v[k] for k in ALANLAR})
     s.add(a)
     await s.flush()
     s.add(AgentSurumu(agent_id=a.id, surum=1, icerik={k: getattr(a, k) for k in ALANLAR}, not_="İlk sürüm"))
     await s.commit()
 
 
-async def agent_sec(s: AsyncSession, agent_id: int | None) -> dict[str, Any]:
-    """İstenen (aktif) agent'ın anlık görüntüsü; istenmediyse varsayılan; hiç yoksa koddaki varsayılan."""
-    if agent_id is not None:
-        a = await s.get(Agent, agent_id)
-        if not a or not a.aktif:
-            raise HTTPException(status_code=404, detail="Agent bulunamadı ya da kapalı")
-        return anlik_goruntu(a)
-    a = await s.scalar(select(Agent).where(Agent.varsayilan.is_(True), Agent.aktif.is_(True)))
-    return anlik_goruntu(a) if a else kod_varsayilani()
+async def agent_sec(s: AsyncSession, agent_id: int) -> dict[str, Any]:
+    """İstenen (aktif) agent'ın anlık görüntüsü. Varsayılan agent yoktur: her istek agent_id gönderir."""
+    a = await s.get(Agent, agent_id)
+    if not a or not a.aktif:
+        raise HTTPException(status_code=404, detail=f"Agent bulunamadı ya da kapalı (agent_id={agent_id})")
+    return anlik_goruntu(a)
 
 
 # ---------------------------------------------------------------- şemalar
@@ -249,7 +246,6 @@ def _cikti(a: Agent, ayrinti: bool = False) -> dict[str, Any]:
     d = {
         "id": a.id,
         **{k: getattr(a, k) for k in ALANLAR},
-        "varsayilan": a.varsayilan,
         "aktif": a.aktif,
         "surum": a.surum,
         "guncelleme": utc(a.guncelleme).isoformat(timespec="seconds") if a.guncelleme else None,
@@ -343,7 +339,7 @@ async def araclar(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_
 async def agent_listesi(
     k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
 ) -> list[dict[str, Any]]:
-    satirlar = await s.scalars(select(Agent).order_by(Agent.varsayilan.desc(), Agent.aktif.desc(), Agent.ad))
+    satirlar = await s.scalars(select(Agent).order_by(Agent.aktif.desc(), Agent.ad))
     return [_cikti(a) for a in satirlar]
 
 
@@ -431,19 +427,6 @@ async def agent_geri_al(
     return _cikti(await _getir(s, a.id), ayrinti=True)
 
 
-@yonlendirici.post("/agentlar/{agent_id}/varsayilan")
-async def agent_varsayilan_yap(
-    agent_id: int, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
-) -> dict[str, Any]:
-    a = await _getir(s, agent_id)
-    if not a.aktif:
-        raise HTTPException(status_code=409, detail="Kapalı agent varsayılan yapılamaz")
-    await s.execute(update(Agent).values(varsayilan=False))
-    a.varsayilan = True
-    await s.commit()
-    return _cikti(await _getir(s, a.id))
-
-
 class Durum(BaseModel):
     aktif: bool
 
@@ -453,10 +436,6 @@ async def agent_durum(
     agent_id: int, girdi: Durum, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
 ) -> dict[str, Any]:
     a = await _getir(s, agent_id)
-    if a.varsayilan and not girdi.aktif:
-        raise HTTPException(
-            status_code=409, detail="Varsayılan agent kapatılamaz; önce başka birini varsayılan yapın"
-        )
     a.aktif = girdi.aktif
     await s.commit()
     return _cikti(await _getir(s, a.id))

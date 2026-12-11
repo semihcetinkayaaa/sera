@@ -93,7 +93,6 @@ class Agent(Taban):
         default=None
     )  # kullanılan MCP sunucu kimlikleri; None = hepsi
     guardlar: Mapped[list[Any] | None] = mapped_column(default=None)  # None = varsayılan guardlar
-    varsayilan: Mapped[bool] = mapped_column(Boolean, default=False)
     aktif: Mapped[bool] = mapped_column(Boolean, default=True)
     surum: Mapped[int] = mapped_column(Integer, default=1)
     olusturma: Mapped[datetime] = mapped_column(default=simdi)
@@ -139,7 +138,6 @@ class Kanal(Taban):
     tur: Mapped[str] = mapped_column(String(20), default="twilio")
     ayarlar: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # account_sid, numara, ...
     gizli: Mapped[str | None] = mapped_column(Text, default=None)  # şifreli Auth Token
-    varsayilan: Mapped[bool] = mapped_column(Boolean, default=False)
     aktif: Mapped[bool] = mapped_column(Boolean, default=True)
     anahtar: Mapped[str | None] = mapped_column(String(20), default=None)  # ortam: Coolify'dan aktarıldı
     durum: Mapped[str] = mapped_column(String(12), default="bilinmiyor")  # bagli | hata | bilinmiyor

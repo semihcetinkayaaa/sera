@@ -363,7 +363,7 @@
             <label for="agentSec">Agent</label>
             <select id="agentSec"></select>
             <div id="telefonAlani">
-              <div id="kanalSecKap" class="gizli"><label for="kanalSec">Telefon kanalı</label><select id="kanalSec"></select></div>
+              <div id="kanalSecKap"><label for="kanalSec">Telefon kanalı</label><select id="kanalSec"></select></div>
               <label for="telefon">Telefon</label>
               <input id="telefon" inputmode="tel" placeholder="+905321234567" autocomplete="off">
             </div>
@@ -437,7 +437,6 @@
             <span id="agBaslik">Agent</span>
             <span class="ag-ust">
               <span id="agRozetler"></span>
-              <button class="ikincil" type="button" id="agVarsayilan">Varsayılan yap</button>
               <button class="ikincil" type="button" id="agDurum">Kapat</button>
             </span>
           </div>
@@ -689,7 +688,6 @@
               <div style="display:grid;gap:6px;align-content:start">
                 <label>&nbsp;</label>
                 <label class="onay" style="margin:0"><input type="checkbox" id="knTelesekreter"> Telesekreter algılansın (düşerse kapat)</label>
-                <label class="onay" style="margin:0"><input type="checkbox" id="knVarsayilan"> Varsayılan kanal (kanal seçilmeyen aramalar, n8n dahil)</label>
                 <label class="onay" style="margin:0"><input type="checkbox" id="knAktif"> Aktif</label>
               </div>
             </div>
@@ -977,11 +975,13 @@
     e.preventDefault();
     const hata = $("araHata"); hataYaz(hata, "");
     const govde = {};
-    if ($("agentSec").value) govde.agent_id = Number($("agentSec").value);
+    if (!$("agentSec").value) return hataYaz(hata, "Görüşmeyi yapacak agent'ı seçin.");
+    govde.agent_id = Number($("agentSec").value);
     if (kanal === "telefon") {
+      if (!$("kanalSec").value) return hataYaz(hata, "Aramanın yapılacağı kanalı seçin.");
       govde.telefon = $("telefon").value.replace(/[\s()-]/g, "");
       if (!/^\+[1-9]\d{7,14}$/.test(govde.telefon)) return hataYaz(hata, "Telefonu ülke koduyla, + ile başlayarak yazın (ör. +905321234567).");
-      if ($("kanalSec").value) govde.kanal_id = Number($("kanalSec").value);
+      govde.kanal_id = Number($("kanalSec").value);
     }
     if ($("alarmVar").checked) {
       const ad = $("alarmAd").value.trim();
@@ -1176,8 +1176,8 @@
     try { agentlar = await api("/api/v1/agentlar"); } catch { return; }
     const sec = $("agentSec"), onceki = sec.value;
     const aktifler = agentlar.filter((a) => a.aktif);
-    sec.replaceChildren(...aktifler.map((a) => el("option", { value: a.id, text: a.ad + (a.varsayilan ? " (varsayılan)" : "") })));
-    if (!aktifler.length) sec.append(el("option", { value: "", text: "SERA (varsayılan)" }));
+    sec.replaceChildren(el("option", { value: "", text: aktifler.length ? "— Agent seçin —" : "Aktif agent yok (Agentlar sekmesi)" }),
+      ...aktifler.map((a) => el("option", { value: a.id, text: a.ad + " · #" + a.id })));
     if (aktifler.some((a) => String(a.id) === onceki)) sec.value = onceki;
   }
 
@@ -1202,7 +1202,7 @@
   function agentListesiCiz(seciliId) {
     $("agListe").replaceChildren(...agentlar.map((a) => {
       const b = el("button", { type: "button", class: "ag-oge" + (a.id === seciliId ? " secili" : "") + (a.aktif ? "" : " kapali") },
-        el("b", {}, a.ad, a.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : !a.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : null),
+        el("b", {}, a.ad, !a.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : null),
         el("small", { text: (a.aciklama || "Açıklama yok") }),
         el("small", { text: "#" + a.id + " · " + modelAdi(a.model) + " · " + sesAdi(a.ses) + " · sürüm " + a.surum }));
       b.addEventListener("click", () => {
@@ -1225,7 +1225,7 @@
 
   function yeniAgentFormu() {
     seciliAgent = null; agentListesiCiz(null);
-    const temel = agentlar.find((a) => a.varsayilan);
+    const temel = [...agentlar].sort((x, y) => x.id - y.id)[0]; // kişilik metni için başlangıç: ilk agent
     formuDoldur({ ad: "", isim: "SERA", aciklama: "", selamlama: "Merhaba, ben SERA. Size nasıl yardımcı olabilirim?", kisilik: "", model: "claude-haiku-5-5", ses: "tr-TR-EmelNeural", hiz: null, mcp_ops: true, mcp_purpleline: true, araclar: null, surumler: [] });
     if (temel) api("/api/v1/agentlar/" + temel.id).then((t) => { if (!seciliAgent && !$("agKisilik").value) $("agKisilik").value = t.kisilik; }).catch(() => {});
     $("agAd").focus();
@@ -1236,7 +1236,6 @@
     $("agBaslik").textContent = yeni ? "Yeni agent" : a.ad + "  #" + a.id;
     $("agRozetler").replaceChildren(...(yeni ? [] : [
       el("span", { class: "rozet", text: "Sürüm " + a.surum }),
-      a.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : null,
       a.aktif ? null : el("span", { class: "rozet r-bad", text: "Kapalı" })].filter(Boolean)));
     $("agAd").value = a.ad; $("agIsim").value = a.isim; $("agAciklama").value = a.aciklama || "";
     $("agSelamlama").value = a.selamlama; $("agKisilik").value = a.kisilik;
@@ -1256,8 +1255,7 @@
     for (const e of $("agForm").querySelectorAll("input, select, textarea")) e.disabled = !duzenler;
     goster($("agSaltOkunur"), !duzenler);
     goster($("agKaydet"), duzenler); $("agKaydet").textContent = yeni ? "Agent'ı oluştur" : "Kaydet (hemen geçerli olur)";
-    goster($("agVarsayilan"), duzenler && !yeni && !a.varsayilan && a.aktif);
-    goster($("agDurum"), duzenler && !yeni && !a.varsayilan); $("agDurum").textContent = a.aktif ? "Kapat" : "Aç";
+    goster($("agDurum"), duzenler && !yeni); $("agDurum").textContent = a.aktif ? "Kapat" : "Aç";
     testRozetiYenile(); testGecmisiYenile();
     if (!testSuruyor()) { // başka agent'a geçildi: önceki testin dökümü kalmasın
       test = null; testSon = null; testArayuzu("bos"); goster($("tSonuc"), false); hataYaz($("tHata"), "");
@@ -1503,15 +1501,10 @@
     } catch (err) { hataYaz($("agHata"), err.message); }
   }
 
-  $("agVarsayilan").addEventListener("click", async () => {
-    if (!seciliAgent || !confirm(seciliAgent.ad + " varsayılan yapılsın mı? Agent seçilmeden yapılan tüm aramalar (n8n alarm aramaları dahil) bu agent'la yapılır.")) return;
-    try { await api("/api/v1/agentlar/" + seciliAgent.id + "/varsayilan", { method: "POST" }); await agentlariYenile(seciliAgent.id); }
-    catch (err) { hataYaz($("agHata"), err.message); }
-  });
   $("agDurum").addEventListener("click", async () => {
     if (!seciliAgent) return;
     const aktif = !seciliAgent.aktif;
-    if (!aktif && !confirm(seciliAgent.ad + " kapatılsın mı? Kapalı agent'la yeni görüşme başlatılamaz.")) return;
+    if (!aktif && !confirm(seciliAgent.ad + " (#" + seciliAgent.id + ") kapatılsın mı? Kapalı agent'la yeni görüşme başlatılamaz; bu agent_id'yi gönderen n8n / Purpleline aramaları hata alır.")) return;
     try { await api("/api/v1/agentlar/" + seciliAgent.id + "/durum", { method: "POST", body: JSON.stringify({ aktif }) }); await agentlariYenile(seciliAgent.id); }
     catch (err) { hataYaz($("agHata"), err.message); }
   });
@@ -1678,30 +1671,28 @@
   async function kanalSeciminiYenile() {
     let v; try { v = await api("/api/v1/kanallar"); } catch { return; }
     const aktifler = v.kanallar.filter((k) => k.aktif), sec = $("kanalSec"), onceki = sec.value;
-    sec.replaceChildren(...aktifler.map((k) => el("option", { value: k.id, text: k.ad + " · " + k.numara + (k.varsayilan ? " (varsayılan)" : "") })));
+    sec.replaceChildren(el("option", { value: "", text: aktifler.length ? "— Kanal seçin —" : "Aktif kanal yok (Kanallar sekmesi)" }),
+      ...aktifler.map((k) => el("option", { value: k.id, text: k.ad + " · " + k.numara + " · #" + k.id })));
     if (aktifler.some((k) => String(k.id) === onceki)) sec.value = onceki;
-    goster($("kanalSecKap"), aktifler.length > 1); // tek kanal varsa seçim gerekmez
   }
   async function knYenile(seciliId) {
     let v; try { v = await api("/api/v1/kanallar"); } catch (err) { return hataYaz($("knHata"), err.message); }
     kanalListesi = v.kanallar;
     const hedef = seciliId ?? (knSecili && knSecili.id) ?? (kanalListesi[0] && kanalListesi[0].id);
-    knListesiCiz(hedef, v.ortam_yedegi);
+    knListesiCiz(hedef);
     if (hedef != null && kanalListesi.some((x) => x.id === hedef)) await knAc(hedef); else knFormu(null);
   }
-  function knListesiCiz(seciliId, ortam) {
+  function knListesiCiz(seciliId) {
     $("knListe").replaceChildren(...kanalListesi.map((k) => {
       const b = el("button", { type: "button", class: "ag-oge" + (k.id === seciliId ? " secili" : "") + (k.aktif ? "" : " kapali") },
         el("b", {}, el("span", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "nokta " + k.durum }), "☎️ " + k.ad),
-          !k.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : k.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : null),
+          !k.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : null),
         el("small", { text: "#" + k.id + " · Telefon — Twilio · " + k.numara }),
         el("small", { text: k.arama_sayisi + " arama" + (k.son_test ? " · test " + tarihSaat(k.son_test) : "") }));
       b.addEventListener("click", () => { knListesiCiz(k.id); knAc(k.id); });
       return b;
     }));
-    if (!kanalListesi.length) $("knListe").append(el("div", { class: "bos", text: ortam
-      ? "Panelde kanal yok. Aramalar şu an Coolify ayarlarındaki Twilio hesabıyla (" + ortam.numara + ") yapılıyor; buradan bir kanal ekleyince o kullanılır."
-      : "Henüz kanal yok. Telefonla arama yapmak için bir Twilio kanalı ekleyin." }));
+    if (!kanalListesi.length) $("knListe").append(el("div", { class: "bos", text: "Henüz kanal yok. Telefonla arama yapmak için bir Twilio kanalı ekleyin." }));
   }
   async function knAc(id) {
     hataYaz($("knHata"), ""); hataYaz($("knBilgi"), "");
@@ -1714,7 +1705,6 @@
     const [durumAd, durumSinif] = KN_DURUM[(k && k.durum) || "bilinmiyor"] || [k && k.durum, ""];
     $("knRozetler").replaceChildren(...(yeni ? [] : [
       el("span", { class: "rozet " + durumSinif, text: durumAd }),
-      k.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : null,
       k.ortamdan ? el("span", { class: "rozet", text: "Coolify ayarlarından aktarıldı" }) : null].filter(Boolean)));
     $("knTur").value = "twilio"; $("knAd").value = k ? k.ad : (kanalListesi.length ? "" : "Twilio");
     $("knSid").value = k ? k.account_sid || "" : ""; $("knToken").value = "";
@@ -1723,7 +1713,7 @@
     $("knNumara").value = k ? k.numara || "" : ""; $("knCalma").value = k ? k.calma_sn : 30;
     $("knFiyat").value = k && k.dakika_fiyati != null ? k.dakika_fiyati : "";
     $("knTelesekreter").checked = k ? k.telesekreter : true;
-    $("knVarsayilan").checked = k ? k.varsayilan : !kanalListesi.length; $("knAktif").checked = k ? k.aktif : true;
+    $("knAktif").checked = k ? k.aktif : true;
     for (const e of $("knForm").querySelectorAll("input, select")) e.disabled = !duzenler;
     $("knTur").disabled = true; // şimdilik tek tür
     goster($("knSaltOkunur"), !duzenler); goster($("knKaydet"), duzenler);
@@ -1746,7 +1736,7 @@
       }
     }
     if (k && k.arama_sayisi) durum.push(el("div", { class: "yardim", text: "Bu kanaldan yapılan arama: " + k.arama_sayisi }));
-    if (k) durum.push(el("div", { class: "yardim", text: "n8n / API isteğinde bu kanal için: \"kanal_id\": " + k.id + " (agent için \"agent_id\": Agentlar sekmesinde adın yanındaki #)" }));
+    if (k) durum.push(el("div", { class: "yardim", text: "n8n / API isteğinde bu kanal için: \"kanal_id\": " + k.id + " (agent_id de zorunlu: Agentlar sekmesinde adın yanındaki #)" }));
     $("knNumaralar").replaceChildren(...(cipler.length ? [el("span", { class: "yardim", style: "margin:0", text: "Hesaptaki numaralar:" }), ...cipler] : []));
     $("knDurum").replaceChildren(...durum);
   }
@@ -1756,7 +1746,7 @@
       tur: $("knTur").value, ad: $("knAd").value.trim(), account_sid: $("knSid").value.trim(), auth_token: $("knToken").value.trim() || null,
       numara: $("knNumara").value.replace(/[\s()-]/g, ""), calma_sn: Number($("knCalma").value) || 30,
       dakika_fiyati: fiyat === "" ? null : Number(fiyat), telesekreter: $("knTelesekreter").checked,
-      varsayilan: $("knVarsayilan").checked, aktif: $("knAktif").checked,
+      aktif: $("knAktif").checked,
     };
   }
   function knSonucMesaji(k) {
@@ -1792,8 +1782,7 @@
   });
   $("knSil").addEventListener("click", async () => {
     if (!knSecili) return;
-    const son = kanalListesi.length === 1;
-    if (!confirm(knSecili.ad + " silinsin mi?" + (son ? " Bu son kanal: silinince aramalar Coolify'daki Twilio ayarlarıyla yapılır (yoksa arama başlatılamaz)." : knSecili.varsayilan ? " Varsayılan kanal başka bir aktif kanala geçer." : ""))) return;
+    if (!confirm(knSecili.ad + " (#" + knSecili.id + ") silinsin mi? Bu kanal_id'yi gönderen n8n / Purpleline aramaları hata alır.")) return;
     try { await api("/api/v1/kanallar/" + knSecili.id, { method: "DELETE" }); knSecili = null; await knYenile(); kanalSeciminiYenile(); }
     catch (err) { hataYaz($("knHata"), err.message); }
   });

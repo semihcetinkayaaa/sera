@@ -1,8 +1,8 @@
 """Kanallar: SERA'nın görüşme yaptığı dış hatlar. İlk tür: telefon (Twilio).
 
 Twilio hesabı (Account SID + Auth Token) ve arayan numara panelden eklenir; Auth Token veritabanında
-şifreli tutulur (mcp_yonetimi ile aynı anahtar: SERA_GIZLI_ANAHTAR). Panelde hiç telefon kanalı yoksa
-SERA eskisi gibi ortam değişkenlerini (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_NUMARA) kullanır.
+şifreli tutulur (mcp_yonetimi ile aynı anahtar: SERA_GIZLI_ANAHTAR). Varsayılan kanal yoktur: her arama
+isteği kanal_id gönderir. Ortam değişkenleri (TWILIO_*) yalnızca ilk kurulumda bir kez kanala aktarılır.
 """
 
 import asyncio
@@ -14,7 +14,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client as TwilioClient
@@ -33,7 +33,7 @@ ORTAM_ADI = "Twilio (Coolify ayarları)"
 class TelefonKanali:
     """Bir görüşmede kullanılacak Twilio bilgileri (Auth Token çözülmüş; yalnızca bellekte)."""
 
-    id: int | None  # None: ortam değişkenleri
+    id: int | None  # None: yalnızca içe aktarma sırasında
     ad: str
     account_sid: str
     auth_token: str
@@ -94,53 +94,36 @@ async def _kanal_var_mi(s: AsyncSession) -> bool:
     return bool(await s.scalar(select(Kanal.id).where(Kanal.tur == "twilio").limit(1)))
 
 
-async def arama_kanali_sec(s: AsyncSession, kanal_id: int | None) -> TelefonKanali:
-    """Yeni arama için kanal: istenen (aktif olmalı) → varsayılan → ilk aktif → ortam değişkenleri."""
-    if kanal_id is not None:
-        k = await s.get(Kanal, kanal_id)
-        if not k or k.tur != "twilio":
-            raise HTTPException(status_code=404, detail="Kanal bulunamadı")
-        if not k.aktif:
-            raise HTTPException(status_code=409, detail=f"{k.ad} kanalı kapalı")
-        if not (c := _calisma(k)):
-            raise HTTPException(
-                status_code=503, detail=f"{k.ad}: Auth Token çözülemedi (anahtar değişmiş olabilir)"
-            )
-        return c
-    if await _kanal_var_mi(s):
-        aktifler = list(
-            await s.scalars(
-                select(Kanal)
-                .where(Kanal.tur == "twilio", Kanal.aktif.is_(True))
-                .order_by(Kanal.varsayilan.desc(), Kanal.id)
-            )
+async def arama_kanali_sec(s: AsyncSession, kanal_id: int) -> TelefonKanali:
+    """Yeni arama için istenen kanal (aktif olmalı). Varsayılan kanal yoktur."""
+    k = await s.get(Kanal, kanal_id)
+    if not k or k.tur != "twilio":
+        raise HTTPException(status_code=404, detail=f"Kanal bulunamadı (kanal_id={kanal_id})")
+    if not k.aktif:
+        raise HTTPException(status_code=409, detail=f"{k.ad} kanalı kapalı")
+    if not (c := _calisma(k)):
+        raise HTTPException(
+            status_code=503, detail=f"{k.ad}: Auth Token çözülemedi (anahtar değişmiş olabilir)"
         )
-        for k in aktifler:
-            if c := _calisma(k):
-                return c
-        raise HTTPException(status_code=503, detail="Aktif telefon kanalı yok (Kanallar sekmesinden açın)")
-    if c := ortam_kanali():
-        return c
-    raise HTTPException(status_code=503, detail="Telefon kanalı yok: Kanallar sekmesinden Twilio ekleyin")
+    return c
 
 
 async def kanal_getir(s: AsyncSession, kanal_id: int | None) -> TelefonKanali | None:
     """Süren ya da biten bir aramanın kanalı (geri çağrılar, telefonu kapatma, kriz hattı işlemleri)."""
     if kanal_id is not None and (k := await s.get(Kanal, kanal_id)):
         return _calisma(k)
-    return ortam_kanali()
+    return None
 
 
 async def imza_anahtarlari(s: AsyncSession) -> list[str]:
-    """Twilio isteklerinin imzasını doğrulayabilecek tüm Auth Token'lar (kanallar + ortam)."""
+    """Twilio isteklerinin imzasını doğrulayabilecek tüm Auth Token'lar (her kanalın hesabı)."""
     sonuc = [t for k in await s.scalars(select(Kanal).where(Kanal.tur == "twilio")) if (t := coz(k.gizli))]
-    if t := _ortam("TWILIO_AUTH_TOKEN"):
-        sonuc.append(t)
     return list(dict.fromkeys(sonuc))
 
 
 async def ortamdan_icere_aktar(s: AsyncSession) -> None:
-    """İlk açılışta: Coolify'daki Twilio ayarlarını panele bir kanal olarak taşır."""
+    """İlk kurulumda (hiç kanal yokken): Coolify'daki Twilio ayarlarını panele bir kanal olarak taşır.
+    Bu bir yedek değildir; aktarılan kanal da diğerleri gibi kanal_id ile seçilir."""
     if await _kanal_var_mi(s) or not (c := ortam_kanali()):
         return
     try:
@@ -160,7 +143,6 @@ async def ortamdan_icere_aktar(s: AsyncSession) -> None:
                 "dakika_fiyati": c.dakika_fiyati,
             },
             gizli=gizli,
-            varsayilan=True,
             anahtar="ortam",
         )
     )
@@ -225,7 +207,6 @@ class KanalGirdi(BaseModel):
     telesekreter: bool = True
     calma_sn: int = Field(default=30, ge=10, le=60)
     dakika_fiyati: float | None = Field(default=None, ge=0, le=5)
-    varsayilan: bool = False
     aktif: bool = True
 
     @field_validator("ad")
@@ -272,7 +253,6 @@ def _gorunum(k: Kanal, kullanim: int = 0) -> dict[str, Any]:
         "telesekreter": bool(ay.get("telesekreter", True)),
         "calma_sn": ay.get("calma_sn") or 30,
         "dakika_fiyati": ay.get("dakika_fiyati"),
-        "varsayilan": k.varsayilan,
         "aktif": k.aktif,
         "ortamdan": k.anahtar == "ortam",
         "durum": k.durum,
@@ -304,25 +284,11 @@ async def _ad_bos_mu(s: AsyncSession, ad: str, haric: int | None = None) -> None
         raise HTTPException(status_code=409, detail="Bu adla bir kanal zaten var")
 
 
-async def _varsayilani_duzenle(s: AsyncSession, k: Kanal) -> None:
-    """Tek varsayılan kanal olur; hiç varsayılan yoksa ilk aktif kanal varsayılan yapılır."""
-    if k.varsayilan:
-        await s.execute(update(Kanal).where(Kanal.id != k.id, Kanal.tur == k.tur).values(varsayilan=False))
-    elif not await s.scalar(select(Kanal.id).where(Kanal.varsayilan.is_(True), Kanal.id != k.id)):
-        k.varsayilan = True
-
-
 @yonlendirici.get("/kanallar")
 async def kanal_listesi(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)) -> dict[str, Any]:
     kullanim = await _kullanim(s)
-    satirlar = await s.scalars(select(Kanal).order_by(Kanal.varsayilan.desc(), Kanal.id))
-    kanallar = [_gorunum(x, kullanim.get(x.id, 0)) for x in satirlar]
-    ortam = ortam_kanali()
-    return {
-        "kanallar": kanallar,
-        # Panelde kanal yoksa aramalar Coolify ayarlarıyla yapılır: kullanıcı bunu görsün
-        "ortam_yedegi": ({"ad": ORTAM_ADI, "numara": ortam.numara} if ortam and not kanallar else None),
-    }
+    satirlar = await s.scalars(select(Kanal).order_by(Kanal.id))
+    return {"kanallar": [_gorunum(x, kullanim.get(x.id, 0)) for x in satirlar]}
 
 
 @yonlendirici.get("/kanallar/{kid}")
@@ -351,12 +317,10 @@ async def kanal_ekle(
             "dakika_fiyati": g.dakika_fiyati,
         },
         gizli=sifrele(g.auth_token),
-        varsayilan=g.varsayilan,
         aktif=g.aktif,
     )
     s.add(kn)
     await s.flush()
-    await _varsayilani_duzenle(s, kn)
     await baglanti_testi(kn)
     await s.commit()
     logger.info("Kanal eklendi: {} ({})", kn.ad, k.kullanici.eposta if k.kullanici else "API")
@@ -370,7 +334,7 @@ async def kanal_guncelle(
     kn = await _getir(s, kid)
     await _ad_bos_mu(s, g.ad, haric=kid)
     eski = dict(kn.ayarlar or {})
-    kn.ad, kn.aktif, kn.varsayilan = g.ad, g.aktif, g.varsayilan
+    kn.ad, kn.aktif = g.ad, g.aktif
     kn.ayarlar = {
         "account_sid": g.account_sid,
         "numara": g.numara,
@@ -381,7 +345,6 @@ async def kanal_guncelle(
     if g.auth_token:
         kn.gizli = sifrele(g.auth_token)
     kn.guncelleme = simdi()
-    await _varsayilani_duzenle(s, kn)
     # Hesap, numara ya da token değiştiyse bağlantı yeniden denenir
     if g.auth_token or eski.get("account_sid") != g.account_sid or eski.get("numara") != g.numara:
         await baglanti_testi(kn)
@@ -405,12 +368,6 @@ async def kanal_sil(kid: int, k: Kimlik = Depends(yonetici), s: AsyncSession = D
     suren = await s.scalar(select(func.count()).where(Arama.kanal_id == kid, Arama.durum != "bitti"))
     if suren:
         raise HTTPException(status_code=409, detail="Bu kanalda süren arama var; bitince silin")
-    varsayilandi = kn.varsayilan
     await s.delete(kn)
-    await s.flush()
-    if varsayilandi:
-        yeni = await s.scalar(select(Kanal).where(Kanal.aktif.is_(True)).order_by(Kanal.id).limit(1))
-        if yeni:
-            yeni.varsayilan = True
     await s.commit()
     logger.info("Kanal silindi: {}", kn.ad)

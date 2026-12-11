@@ -288,19 +288,6 @@ async def kriz_bildir(url: str, gid: str, olay: str, not_: str | None = None) ->
         logger.error("Kriz hattı bildirimi gönderilemedi ({}): {}", olay, e)
 
 
-def eksik_secim_uyarisi(yol: str, k: Kimlik, agent_id: int | None, kanal_id: int | None) -> None:
-    """Varsayılan agent/kanal kalkacak: hâlâ ID göndermeyen istemcileri (n8n, Purpleline) log'da göster."""
-    eksik = [ad for ad, v in (("agent_id", agent_id), ("kanal_id", kanal_id)) if v is None]
-    if eksik:
-        kim = k.kullanici.eposta if k.kullanici else "API (Bearer)"
-        logger.warning(
-            "⚠️ {} isteğinde {} yok ({}): varsayılan kullanıldı; yakında zorunlu olacak",
-            yol,
-            ", ".join(eksik),
-            kim,
-        )
-
-
 # ---------------------------------------------------------------- API: aramalar
 
 
@@ -316,8 +303,8 @@ class AramaIstegi(BaseModel):
     kisi_adi: str | None = Field(
         default=None, max_length=60, description="Selamlamada kullanılır: 'Merhaba Ayşe'"
     )
-    agent_id: int | None = Field(default=None, description="Görüşmeyi yapacak agent (boşsa varsayılan)")
-    kanal_id: int | None = Field(default=None, description="Telefon kanalı (boşsa varsayılan)")
+    agent_id: int = Field(description="Görüşmeyi yapacak agent (panel → Agentlar, adın yanındaki #)")
+    kanal_id: int = Field(description="Aramanın yapılacağı kanal (panel → Kanallar, adın yanındaki #)")
 
 
 @app.get("/health")
@@ -334,7 +321,6 @@ async def arama_baslat(
         raise HTTPException(status_code=422, detail="Telefon E.164 biçiminde olmalı (ör. +905321234567)")
     if not genel_adres():
         raise HTTPException(status_code=503, detail="SERA_PUBLIC_URL ayarlı değil")
-    eksik_secim_uyarisi("/api/v1/aramalar", k, istek.agent_id, istek.kanal_id)
     kanal = await kanallar.arama_kanali_sec(s, istek.kanal_id)
     agent = await gorusme_agenti(s, await agent_sec(s, istek.agent_id))
 
@@ -417,8 +403,8 @@ class KrizDavetIstegi(BaseModel):
     dogrudan: bool = Field(default=False, description="True: SERA konuşmadan kişiyi hemen hatta bağlar")
     kriz: Kriz
     geri_bildirim_url: str | None = Field(default=None, max_length=500)
-    agent_id: int | None = Field(default=None, description="Görüşmeyi yapacak agent (boşsa varsayılan)")
-    kanal_id: int | None = Field(default=None, description="Telefon kanalı (boşsa varsayılan)")
+    agent_id: int = Field(description="Görüşmeyi yapacak agent (panel → Agentlar, adın yanındaki #)")
+    kanal_id: int = Field(description="Aramanın yapılacağı kanal (panel → Kanallar, adın yanındaki #)")
 
 
 def konferans(twiml: VoiceResponse, oda: str) -> None:
@@ -453,7 +439,6 @@ async def kriz_daveti(
     if url and not (url.startswith("https://") or (yerel and not genel_adres().startswith("https"))):
         raise HTTPException(status_code=422, detail="geri_bildirim_url https olmalı")
     kriz = istek.kriz.model_dump()
-    eksik_secim_uyarisi("/api/v1/kriz/davetler", k, istek.agent_id, istek.kanal_id)
     kanal = await kanallar.arama_kanali_sec(s, istek.kanal_id)
     agent = await gorusme_agenti(s, await agent_sec(s, istek.agent_id))
     a = Arama(
@@ -596,7 +581,7 @@ async def ozet(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
 
 class WebGorusmeIstegi(BaseModel):
     alarm: Alarm | None = None
-    agent_id: int | None = Field(default=None, description="Görüşmeyi yapacak agent (boşsa varsayılan)")
+    agent_id: int = Field(description="Görüşmeyi yapacak agent (panel → Agentlar, adın yanındaki #)")
 
 
 WEB_BAGLANMA_SN = 60
@@ -738,7 +723,7 @@ async def test_gorusmesi(
     elif kayitli:
         agent = anlik_goruntu(kayitli)
     else:
-        agent = await agent_sec(s, None)
+        raise HTTPException(status_code=422, detail="agent_id ya da taslak gerekli")
     agent = await gorusme_agenti(s, agent)
     if not istek.araclar:
         agent = {**agent, "mcp_ops": False, "mcp_purpleline": False, "mcp": [], "_mcp": []}
@@ -935,7 +920,12 @@ async def twilio_konferans(form: dict[str, str] = Depends(twilio_imzasi)) -> Res
     if olay not in ("participant-join", "participant-leave") or not call_sid:
         return Response(status_code=204)
     async with OturumYapici() as s:
-        a = await s.scalar(select(Arama).where(Arama.twilio_sid == call_sid, Arama.tur == "kriz"))
+        a = await s.scalar(
+            select(Arama)
+            .where(Arama.twilio_sid == call_sid, Arama.tur == "kriz")
+            .order_by(Arama.olusturma.desc())
+            .limit(1)
+        )
         if not a:
             return Response(status_code=204)
         if olay == "participant-join":
