@@ -1204,7 +1204,7 @@
       const b = el("button", { type: "button", class: "ag-oge" + (a.id === seciliId ? " secili" : "") + (a.aktif ? "" : " kapali") },
         el("b", {}, a.ad, a.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : !a.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : null),
         el("small", { text: (a.aciklama || "Açıklama yok") }),
-        el("small", { text: modelAdi(a.model) + " · " + sesAdi(a.ses) + " · sürüm " + a.surum }));
+        el("small", { text: "#" + a.id + " · " + modelAdi(a.model) + " · " + sesAdi(a.ses) + " · sürüm " + a.surum }));
       b.addEventListener("click", () => {
         if (testSuruyor()) return hataYaz($("tHata"), "Agent değiştirmeden önce süren testi bitirin.");
         agentListesiCiz(a.id); agentAc(a.id);
@@ -1233,7 +1233,7 @@
 
   function formuDoldur(a) {
     const yeni = a.id == null, duzenler = yonetici();
-    $("agBaslik").textContent = yeni ? "Yeni agent" : a.ad;
+    $("agBaslik").textContent = yeni ? "Yeni agent" : a.ad + "  #" + a.id;
     $("agRozetler").replaceChildren(...(yeni ? [] : [
       el("span", { class: "rozet", text: "Sürüm " + a.surum }),
       a.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : null,
@@ -1694,7 +1694,7 @@
       const b = el("button", { type: "button", class: "ag-oge" + (k.id === seciliId ? " secili" : "") + (k.aktif ? "" : " kapali") },
         el("b", {}, el("span", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "nokta " + k.durum }), "☎️ " + k.ad),
           !k.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : k.varsayilan ? el("span", { class: "rozet r-acc", text: "Varsayılan" }) : null),
-        el("small", { text: "Telefon — Twilio · " + k.numara }),
+        el("small", { text: "#" + k.id + " · Telefon — Twilio · " + k.numara }),
         el("small", { text: k.arama_sayisi + " arama" + (k.son_test ? " · test " + tarihSaat(k.son_test) : "") }));
       b.addEventListener("click", () => { knListesiCiz(k.id); knAc(k.id); });
       return b;
@@ -1710,7 +1710,7 @@
   }
   function knFormu(k) {
     knSecili = k; const yeni = !k, duzenler = yonetici();
-    $("knBaslik").textContent = yeni ? "Yeni kanal" : "☎️ " + k.ad;
+    $("knBaslik").textContent = yeni ? "Yeni kanal" : "☎️ " + k.ad + "  #" + k.id;
     const [durumAd, durumSinif] = KN_DURUM[(k && k.durum) || "bilinmiyor"] || [k && k.durum, ""];
     $("knRozetler").replaceChildren(...(yeni ? [] : [
       el("span", { class: "rozet " + durumSinif, text: durumAd }),
@@ -1746,6 +1746,7 @@
       }
     }
     if (k && k.arama_sayisi) durum.push(el("div", { class: "yardim", text: "Bu kanaldan yapılan arama: " + k.arama_sayisi }));
+    if (k) durum.push(el("div", { class: "yardim", text: "n8n / API isteğinde bu kanal için: \"kanal_id\": " + k.id + " (agent için \"agent_id\": Agentlar sekmesinde adın yanındaki #)" }));
     $("knNumaralar").replaceChildren(...(cipler.length ? [el("span", { class: "yardim", style: "margin:0", text: "Hesaptaki numaralar:" }), ...cipler] : []));
     $("knDurum").replaceChildren(...durum);
   }

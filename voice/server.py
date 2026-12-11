@@ -288,6 +288,19 @@ async def kriz_bildir(url: str, gid: str, olay: str, not_: str | None = None) ->
         logger.error("Kriz hattı bildirimi gönderilemedi ({}): {}", olay, e)
 
 
+def eksik_secim_uyarisi(yol: str, k: Kimlik, agent_id: int | None, kanal_id: int | None) -> None:
+    """Varsayılan agent/kanal kalkacak: hâlâ ID göndermeyen istemcileri (n8n, Purpleline) log'da göster."""
+    eksik = [ad for ad, v in (("agent_id", agent_id), ("kanal_id", kanal_id)) if v is None]
+    if eksik:
+        kim = k.kullanici.eposta if k.kullanici else "API (Bearer)"
+        logger.warning(
+            "⚠️ {} isteğinde {} yok ({}): varsayılan kullanıldı; yakında zorunlu olacak",
+            yol,
+            ", ".join(eksik),
+            kim,
+        )
+
+
 # ---------------------------------------------------------------- API: aramalar
 
 
@@ -321,6 +334,7 @@ async def arama_baslat(
         raise HTTPException(status_code=422, detail="Telefon E.164 biçiminde olmalı (ör. +905321234567)")
     if not genel_adres():
         raise HTTPException(status_code=503, detail="SERA_PUBLIC_URL ayarlı değil")
+    eksik_secim_uyarisi("/api/v1/aramalar", k, istek.agent_id, istek.kanal_id)
     kanal = await kanallar.arama_kanali_sec(s, istek.kanal_id)
     agent = await gorusme_agenti(s, await agent_sec(s, istek.agent_id))
 
@@ -439,6 +453,7 @@ async def kriz_daveti(
     if url and not (url.startswith("https://") or (yerel and not genel_adres().startswith("https"))):
         raise HTTPException(status_code=422, detail="geri_bildirim_url https olmalı")
     kriz = istek.kriz.model_dump()
+    eksik_secim_uyarisi("/api/v1/kriz/davetler", k, istek.agent_id, istek.kanal_id)
     kanal = await kanallar.arama_kanali_sec(s, istek.kanal_id)
     agent = await gorusme_agenti(s, await agent_sec(s, istek.agent_id))
     a = Arama(
