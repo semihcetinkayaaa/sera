@@ -1,5 +1,6 @@
 # Coolify: "Docker Compose" kaynağı, Base Directory: /asterisk
 # Ortam değişkenleri Coolify'da girilir (gizli değerler buraya YAZILMAZ).
+# SERA, Asterisk'e iç ağdan sabit adla ulaşır: http://sera-asterisk:8088 (coolify ağı)
 services:
   asterisk:
     build: .
@@ -15,3 +16,12 @@ services:
       - "10000-10099:10000-10099/udp"
     expose:
       - "8088"
+    networks:
+      default: {}
+      coolify:
+        aliases:
+          - sera-asterisk
+
+networks:
+  coolify:
+    external: true
