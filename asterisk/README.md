@@ -22,7 +22,7 @@ Operatör (SIP trunk) ⇄ Asterisk (bu klasör) ⇄ SERA
 | `ASTERISK_ARI_SIFRE` | **SERA ve Asterisk** (aynı) | Rastgele şifre (aynı komutla). `;`, `#`, boşluk içermesin |
 | `SERA_URL` | Asterisk | SERA'nın adresi, ör. `https://sera.semihcetinkaya.tech` |
 | `GENEL_IP` | Asterisk | Sunucunun internetten görünen IP'si (operatör sesi buraya gönderir) |
-| `ASTERISK_ARI_URL` | SERA | Asterisk'in iç ağ adresi, ör. `http://<asterisk-container-adı>:8088` |
+| `ASTERISK_ARI_URL` | SERA | Asterisk'in iç ağ adresi, ör. `http://sera-asterisk:8088` |
 
 ## Portlar
 
