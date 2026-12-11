@@ -1,0 +1,17 @@
+# Coolify: "Docker Compose" kaynağı, Base Directory: /asterisk
+# Ortam değişkenleri Coolify'da girilir (gizli değerler buraya YAZILMAZ).
+services:
+  asterisk:
+    build: .
+    restart: unless-stopped
+    environment:
+      - SERA_URL=${SERA_URL}
+      - SERA_ASTERISK_TOKEN=${SERA_ASTERISK_TOKEN}
+      - ASTERISK_ARI_SIFRE=${ASTERISK_ARI_SIFRE}
+      - GENEL_IP=${GENEL_IP}
+    ports:
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "10000-10099:10000-10099/udp"
+    expose:
+      - "8088"

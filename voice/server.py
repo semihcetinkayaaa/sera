@@ -13,6 +13,7 @@ Akış:
 """
 
 import asyncio
+import base64
 import hmac
 import math
 import re
@@ -40,6 +41,7 @@ from twilio.twiml.voice_response import Connect, Dial, VoiceResponse
 
 import agentler
 import alt_agentler
+import asterisk_sip
 import bilgi
 import kanallar
 import mcp_yonetimi
@@ -94,7 +96,16 @@ async def yasam(app: FastAPI):
             await kanallar.ortamdan_icere_aktar(s)
         except Exception as e:  # kanal içe aktarma da açılışı engellemesin
             logger.error("Twilio kanalı içe aktarılamadı: {}", e)
+    asterisk_sip.kur(
+        asterisk_sip.Geri(
+            guncelle=guncelle,
+            sonuclandir=sonuclandir,
+            kriz_olay=sip_kriz_olayi,
+            ses_baglandi=lambda gid: bool(CANLI.get(gid, {}).get("ws_baglandi")),
+        )
+    )
     yield
+    await asterisk_sip.ARI.durdur()
 
 
 async def _zenginlestir(s: AsyncSession, agent: dict[str, Any]) -> dict[str, Any]:
@@ -125,6 +136,7 @@ app.include_router(mcp_yonetimi.yonlendirici)
 app.include_router(bilgi.yonlendirici)
 app.include_router(skiller.yonlendirici)
 app.include_router(kanallar.yonlendirici)
+app.include_router(asterisk_sip.yonlendirici)
 
 
 def maskele(telefon: str) -> str:
@@ -207,8 +219,23 @@ def twilio_maliyeti(sure_sn: int | None, fiyat: float | None) -> float | None:
     return math.ceil(int(sure_sn) / 60) * float(fiyat)  # Twilio başlayan her dakikayı ücretlendirir
 
 
+SONUCLANIYOR: set[str] = set()
+
+
 async def sonuclandir(gid: str) -> None:
-    """Aramayı "bitti" yapar (bir kez), kalıcı kaydı tamamlar ve sonucu webhook'a gönderir."""
+    """Aramayı "bitti" yapar (bir kez), kalıcı kaydı tamamlar ve sonucu webhook'a gönderir.
+    Aynı arama için eşzamanlı ikinci çağrı (ör. hat kapandı olayı) beklemeden döner: ilk çağrı
+    görüşme verisini (analiz) taşır, ikincisi boş veriyle kararı ezmemeli."""
+    if gid in SONUCLANIYOR:
+        return
+    SONUCLANIYOR.add(gid)
+    try:
+        await _sonuclandir(gid)
+    finally:
+        SONUCLANIYOR.discard(gid)
+
+
+async def _sonuclandir(gid: str) -> None:
     calisma = CANLI.pop(gid, {})
     async with OturumYapici() as s:
         a = await s.get(Arama, gid)
@@ -227,7 +254,8 @@ async def sonuclandir(gid: str) -> None:
         maliyet = dict((kayit or {}).get("maliyet") or {"para_birimi": "USD", "kalemler": {}, "toplam": 0.0})
         kanal = await kanallar.kanal_getir(s, a.kanal_id) if a.twilio_sure_sn is not None else None
         if (tutar := twilio_maliyeti(a.twilio_sure_sn, kanal and kanal.dakika_fiyati)) is not None:
-            maliyet["kalemler"] = {**maliyet.get("kalemler", {}), "telefon (Twilio)": round(tutar, 6)}
+            etiket = "telefon (SIP)" if kanal and kanal.tur == "sip" else "telefon (Twilio)"
+            maliyet["kalemler"] = {**maliyet.get("kalemler", {}), etiket: round(tutar, 6)}
             maliyet["toplam"] = round(maliyet.get("toplam", 0.0) + tutar, 6)
         if kayit:
             a.sure_sn = kayit.get("sure_sn")
@@ -343,15 +371,52 @@ async def arama_baslat(
     gid, gizli = a.id, secrets.token_urlsafe(24)
     CANLI[gid] = {"gizli": gizli, "ws_baglandi": False, "canli": [], "agent": agent, "kanal": kanal}
 
-    ws_adresi = re.sub(r"^http", "ws", genel_adres()) + f"/ws/{gid}/{gizli}"  # https → wss
-    twiml = VoiceResponse()
-    baglan = Connect()
-    baglan.stream(url=ws_adresi)
-    twiml.append(baglan)
-    await twilio_aramasi(gid, telefon, twiml, kanal)
+    if kanal.tur == "sip":
+        await sip_aramasi(gid, telefon, kanal)
+    else:
+        ws_adresi = re.sub(r"^http", "ws", genel_adres()) + f"/ws/{gid}/{gizli}"  # https → wss
+        twiml = VoiceResponse()
+        baglan = Connect()
+        baglan.stream(url=ws_adresi)
+        twiml.append(baglan)
+        await twilio_aramasi(gid, telefon, twiml, kanal)
     kim = k.kullanici.eposta if k.kullanici else "API"
     logger.info("📞 Arama başlatıldı {} → {} ({}, kanal {})", gid[:8], maskele(telefon), kim, kanal.ad)
     return gorunum(await arama_getir(gid))
+
+
+async def sip_aramasi(
+    gid: str,
+    telefon: str,
+    kanal: kanallar.TelefonKanali,
+    *,
+    kriz_oda: str | None = None,
+    dogrudan: bool = False,
+) -> None:
+    """Operatör (SIP trunk) üzerinden Asterisk ile aramayı başlatır. Hata olursa kaydı kapatır."""
+    try:
+        await asterisk_sip.ara(gid, telefon, kanal, kriz_oda=kriz_oda, dogrudan=dogrudan)
+    except Exception as e:
+        neden = e.detail if isinstance(e, HTTPException) else str(e)
+        logger.error("SIP araması başlatılamadı ({}): {}", maskele(telefon), neden)
+        await guncelle(gid, arama_sonucu="basarisiz", hata=str(neden)[:500])
+        await sonuclandir(gid)
+        raise HTTPException(status_code=502, detail=f"SIP araması başlatılamadı: {str(neden)[:200]}") from e
+    await guncelle(gid, twilio_sid=f"sera-{gid}-t")  # kriz hattı işlemleri için kanal kimliği
+
+
+async def sip_kriz_olayi(gid: str, olay: str) -> None:
+    """SIP kriz hattı: konferansa katıldı / ayrıldı → davet edene (Purpleline) bildirilir."""
+    async with OturumYapici() as s:
+        a = await s.get(Arama, gid)
+        if not a:
+            return
+        if olay == "katildi" and a.durum in ("araniyor", "caliyor"):
+            a.durum, a.gorusme_baslangic = "gorusuluyor", simdi()
+            await s.commit()
+        url = a.geri_bildirim_url
+    if url:
+        await kriz_bildir(url, gid, olay)
 
 
 async def twilio_aramasi(gid: str, telefon: str, twiml: VoiceResponse, kanal: kanallar.TelefonKanali) -> None:
@@ -463,6 +528,17 @@ async def kriz_daveti(
     s.add(a)
     await s.commit()
     gid = a.id
+    if kanal.tur == "sip":
+        CANLI[gid] = {
+            "gizli": secrets.token_urlsafe(24),
+            "ws_baglandi": False,
+            "canli": [],
+            "kanal": kanal,
+            **({} if istek.dogrudan else {"agent": agent}),
+        }
+        await sip_aramasi(gid, telefon, kanal, kriz_oda=istek.oda, dogrudan=istek.dogrudan)
+        logger.info("🆘 Kriz hattı daveti (SIP) {} → {} (oda {})", gid[:8], maskele(telefon), istek.oda)
+        return gorunum(await arama_getir(gid))
     twiml = VoiceResponse()
     if istek.dogrudan:
         # Konuşma yok: kısa bir anonsla doğrudan hatta
@@ -505,6 +581,13 @@ async def kriz_hat_islemi(
         raise HTTPException(status_code=409, detail="Kişi şu an kriz hattında değil")
     if not (kanal := await kanallar.kanal_getir(s, a.kanal_id)):
         raise HTTPException(status_code=503, detail="Bu aramanın telefon kanalı artık yok")
+    if kanal.tur == "sip":
+        try:
+            await asterisk_sip.hat_islemi(gid, istek.islem)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Asterisk işlemi yapılamadı: {str(e)[:200]}") from e
+        logger.info("Kriz hattı (SIP) {} → {}", gid[:8], istek.islem)
+        return {"ok": True}
     katilimci = kanal.istemci().conferences(a.konferans_sid).participants(a.twilio_sid)
     try:
         if istek.islem == "cikar":
@@ -1023,6 +1106,93 @@ async def ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
         )
     finally:
         await sonuclandir(gid)
+
+
+@app.websocket("/asterisk/ses")
+@app.websocket("/asterisk/ses/{token}")
+async def asterisk_ses_akisi(websocket: WebSocket, token: str = "") -> None:
+    """Asterisk (chan_websocket) her SIP görüşmesi için buraya bağlanır. Kimlik: HTTP Basic (kullanıcı
+    asterisk, şifre SERA_ASTERISK_TOKEN; websocket_client.conf username/password) ya da yedek olarak
+    adresteki anahtar. İlk kontrol mesajı MEDIA_START hangi görüşme olduğunu (channel_id) söyler;
+    ses ham slin (8 kHz) ikili mesajlarla akar."""
+    if not token:
+        baslik = websocket.headers.get("authorization", "")
+        if baslik.lower().startswith("basic "):
+            try:
+                token = base64.b64decode(baslik[6:].strip()).decode().partition(":")[2]
+            except ValueError:
+                token = ""
+    if not asterisk_sip.token_dogru(token):
+        logger.warning("Asterisk ses akışı reddedildi: geçersiz anahtar")
+        await websocket.close(code=4003)
+        return
+    alt = websocket.scope.get("subprotocols") or []
+    await websocket.accept(subprotocol="media" if "media" in alt else None)
+    baslat: dict[str, Any] = {}
+    try:
+        for _ in range(50):  # MEDIA_START'tan önce gelen ses atılır
+            mesaj = await asyncio.wait_for(websocket.receive(), timeout=10)
+            if mesaj.get("type") == "websocket.disconnect":
+                return
+            if mesaj.get("text"):
+                baslat = asterisk_sip.kontrol_mesaji(mesaj["text"])
+                if baslat.get("event") == "MEDIA_START":
+                    break
+    except TimeoutError:
+        pass
+    gid = asterisk_sip.gid_coz(str(baslat.get("channel_id") or ""))
+    calisma = CANLI.get(gid or "")
+    if not gid or not calisma or calisma["ws_baglandi"]:
+        logger.warning("Asterisk ses akışı eşleşmedi: {}", baslat.get("channel_id"))
+        await websocket.close(code=4004)
+        return
+    calisma["ws_baglandi"] = True
+    a = await arama_getir(gid)
+    cerceve = int(baslat.get("optimal_frame_size") or asterisk_sip.CERCEVE)
+    transport = FastAPIWebsocketTransport(
+        websocket=websocket,
+        params=FastAPIWebsocketParams(
+            audio_in_enabled=True,
+            audio_out_enabled=True,
+            add_wav_header=False,
+            serializer=asterisk_sip.AsteriskSerializer(),
+            fixed_audio_packet_size=cerceve,
+        ),
+    )
+    baslangic = time.time()
+    await guncelle(
+        gid, durum="gorusuluyor", arama_sonucu=a.arama_sonucu or "cevaplandi", gorusme_baslangic=simdi()
+    )
+    kriz_durum: dict = {}
+    calisma["kriz_durum"] = kriz_durum
+
+    def canli_yaz(konusan: str, metin: str, agent: str | None = None) -> None:
+        satirlar = calisma["canli"]
+        if satirlar and satirlar[-1]["konusan"] == konusan and satirlar[-1]["metin"] == metin:
+            return
+        satirlar.append(
+            {"konusan": konusan, "metin": metin, "sn": round(time.time() - baslangic, 1)}
+            | ({"agent": agent} if agent else {})
+        )
+
+    try:
+        calisma["kayit"] = await run_bot(
+            transport,
+            alarm=a.alarm,
+            oturum=gid,
+            kanal="telefon",
+            webhook=False,
+            olay=canli_yaz,
+            kriz=a.kriz if a.tur == "kriz" else None,
+            kriz_durum=kriz_durum,
+            agent=calisma.get("agent"),
+            denetim_olay=calisma.setdefault("denetim", []).append,
+        )
+    finally:
+        try:
+            await asterisk_sip.gorusme_bitti(gid, kriz_durum)
+        finally:
+            await sonuclandir(gid)
 
 
 if __name__ == "__main__":

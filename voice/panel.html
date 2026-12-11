@@ -667,27 +667,54 @@
           <form class="icerik" id="knForm" autocomplete="off" style="display:grid;gap:12px">
             <div class="mcp-ust">
               <div><label for="knTur">Kanal türü</label>
-                <select id="knTur"><option value="twilio">Telefon — Twilio</option></select></div>
+                <select id="knTur"><option value="twilio">Telefon — Twilio</option><option value="sip">Telefon — SIP trunk (operatör)</option></select></div>
               <div><label for="knAd">Ad</label><input id="knAd" required minlength="2" maxlength="80" placeholder="ör. Twilio — ABD hattı"></div>
             </div>
-            <div class="mcp-ust">
+            <div id="knSipAlan" class="gizli" style="display:grid;gap:12px">
+              <p class="yardim" style="margin:0">Operatörün verdiği SIP trunk bilgileri. Arama, SERA ile aynı sunucudaki Asterisk üzerinden yapılır; Twilio kullanılmaz.</p>
+              <div class="mcp-ust">
+                <div><label for="knSunucu">SIP sunucusu</label><input id="knSunucu" placeholder="ör. sip.operator.com.tr" maxlength="253" spellcheck="false"></div>
+                <div class="iki" style="gap:8px">
+                  <div><label for="knPort">Port</label><input id="knPort" type="number" min="1" max="65535" value="5060"></div>
+                  <div><label for="knTasima">Taşıma</label><select id="knTasima"><option value="udp">UDP</option><option value="tcp">TCP</option></select></div>
+                </div>
+              </div>
+              <div class="mcp-ust">
+                <div><label for="knKullanici">SIP kullanıcı adı</label><input id="knKullanici" maxlength="64" spellcheck="false" autocomplete="off"></div>
+                <div><label for="knSifre">SIP şifresi</label><input id="knSifre" type="password" autocomplete="new-password" maxlength="128" spellcheck="false">
+                  <label class="onay gizli" id="knSifreSilKap" style="margin-top:6px"><input type="checkbox" id="knSifreSil"> Kayıtlı şifreyi sil</label></div>
+              </div>
+              <div class="mcp-ust">
+                <div><label for="knBicim">Aranan numara biçimi (operatörün beklediği)</label>
+                  <select id="knBicim"><option value="ulusal">Ulusal: 05321234567</option><option value="uluslararasi">Uluslararası: 905321234567</option><option value="e164">E.164: +905321234567</option></select></div>
+                <div><label for="knCodec">Ses kodeği</label>
+                  <select id="knCodec"><option value="alaw,ulaw">G.711 A-law + µ-law (önerilen)</option><option value="alaw">Yalnızca A-law (Avrupa/Türkiye)</option><option value="ulaw">Yalnızca µ-law (ABD)</option></select></div>
+              </div>
+              <div class="mcp-ust">
+                <div><label for="knFromKullanici">From kullanıcısı (isteğe bağlı)</label><input id="knFromKullanici" maxlength="64" spellcheck="false" placeholder="Boş: SIP kullanıcı adı">
+                  <p class="yardim">Operatör farklı bir değer istemedikçe boş bırakın.</p></div>
+                <div style="display:grid;align-content:start"><label>&nbsp;</label>
+                  <label class="onay" style="margin:0"><input type="checkbox" id="knKayit"> Operatöre kayıt ol (REGISTER) — IP tabanlı trunk'ta kapatın</label></div>
+              </div>
+            </div>
+            <div class="mcp-ust" id="knTwilioAlan">
               <div><label for="knSid">Account SID</label><input id="knSid" required placeholder="AC…" maxlength="34" spellcheck="false">
                 <p class="yardim">Twilio Console ana sayfasında, "Account Info" bölümünde.</p></div>
               <div><label for="knToken">Auth Token</label><input id="knToken" type="password" autocomplete="new-password" maxlength="64" spellcheck="false">
                 <p class="yardim">Şifreli saklanır; kaydettikten sonra yalnızca son 4 karakteri görünür.</p></div>
             </div>
             <div class="mcp-ust">
-              <div><label for="knNumara">Arayan numara (Twilio numaranız)</label><input id="knNumara" required inputmode="tel" placeholder="+12025550123" maxlength="20">
+              <div><label for="knNumara" id="knNumaraEtiket">Arayan numara (Twilio numaranız)</label><input id="knNumara" required inputmode="tel" placeholder="+12025550123" maxlength="20">
                 <div id="knNumaralar" class="numara-cipleri"></div></div>
               <div><label for="knCalma">Çalma süresi (saniye)</label><input id="knCalma" type="number" min="10" max="60" step="1">
                 <p class="yardim">Bu süre içinde açılmazsa arama "cevapsız" sayılır.</p></div>
             </div>
             <div class="mcp-ust">
               <div><label for="knFiyat">Dakika fiyatı (USD, isteğe bağlı)</label><input id="knFiyat" type="number" min="0" max="5" step="0.0001" placeholder="ör. 0.014">
-                <p class="yardim">Maliyet hesabında kullanılır; Twilio her başlayan dakikayı ücretlendirir.</p></div>
+                <p class="yardim">Maliyet hesabında kullanılır; her başlayan dakika ücretlendirilir.</p></div>
               <div style="display:grid;gap:6px;align-content:start">
                 <label>&nbsp;</label>
-                <label class="onay" style="margin:0"><input type="checkbox" id="knTelesekreter"> Telesekreter algılansın (düşerse kapat)</label>
+                <label class="onay" style="margin:0" id="knTelesekreterKap"><input type="checkbox" id="knTelesekreter"> Telesekreter algılansın (düşerse kapat)</label>
                 <label class="onay" style="margin:0"><input type="checkbox" id="knAktif"> Aktif</label>
               </div>
             </div>
@@ -1687,7 +1714,7 @@
       const b = el("button", { type: "button", class: "ag-oge" + (k.id === seciliId ? " secili" : "") + (k.aktif ? "" : " kapali") },
         el("b", {}, el("span", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "nokta " + k.durum }), "☎️ " + k.ad),
           !k.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : null),
-        el("small", { text: "#" + k.id + " · Telefon — Twilio · " + k.numara }),
+        el("small", { text: "#" + k.id + " · " + (k.tur === "sip" ? "SIP trunk · " + ((k.sip && k.sip.sunucu) || "") : "Telefon — Twilio") + " · " + k.numara }),
         el("small", { text: k.arama_sayisi + " arama" + (k.son_test ? " · test " + tarihSaat(k.son_test) : "") }));
       b.addEventListener("click", () => { knListesiCiz(k.id); knAc(k.id); });
       return b;
@@ -1706,26 +1733,49 @@
     $("knRozetler").replaceChildren(...(yeni ? [] : [
       el("span", { class: "rozet " + durumSinif, text: durumAd }),
       k.ortamdan ? el("span", { class: "rozet", text: "Coolify ayarlarından aktarıldı" }) : null].filter(Boolean)));
-    $("knTur").value = "twilio"; $("knAd").value = k ? k.ad : (kanalListesi.length ? "" : "Twilio");
+    $("knTur").value = k ? k.tur : "twilio"; $("knAd").value = k ? k.ad : "";
     $("knSid").value = k ? k.account_sid || "" : ""; $("knToken").value = "";
     $("knToken").placeholder = k && k.auth_token_maskeli ? "Kayıtlı: " + k.auth_token_maskeli + " (değiştirmek için yazın)" : "32 karakter";
-    $("knToken").required = yeni;
+    const sp = (k && k.sip) || {};
+    $("knSunucu").value = sp.sunucu || ""; $("knPort").value = sp.port || 5060; $("knTasima").value = sp.tasima || "udp";
+    $("knKullanici").value = sp.kullanici || ""; $("knSifre").value = ""; $("knSifreSil").checked = false;
+    $("knSifre").placeholder = sp.sifre_maskeli ? "Kayıtlı: " + sp.sifre_maskeli + " (değiştirmek için yazın)" : "Operatörün verdiği şifre";
+    goster($("knSifreSilKap"), !!sp.sifre_maskeli);
+    $("knBicim").value = sp.numara_bicimi || "ulusal"; $("knCodec").value = sp.codec || "alaw,ulaw";
+    $("knFromKullanici").value = sp.from_kullanici || ""; $("knKayit").checked = k ? !!sp.kayit : true;
     $("knNumara").value = k ? k.numara || "" : ""; $("knCalma").value = k ? k.calma_sn : 30;
     $("knFiyat").value = k && k.dakika_fiyati != null ? k.dakika_fiyati : "";
     $("knTelesekreter").checked = k ? k.telesekreter : true;
     $("knAktif").checked = k ? k.aktif : true;
     for (const e of $("knForm").querySelectorAll("input, select")) e.disabled = !duzenler;
-    $("knTur").disabled = true; // şimdilik tek tür
+    $("knTur").disabled = !duzenler || !yeni; // tür sonradan değiştirilemez
+    knTurAlanlari();
     goster($("knSaltOkunur"), !duzenler); goster($("knKaydet"), duzenler);
     goster($("knTest"), duzenler && !yeni); goster($("knSil"), duzenler && !yeni);
     $("knKaydet").textContent = yeni ? "Ekle ve test et" : "Kaydet";
     knDurumCiz(k);
   }
+  function knTurAlanlari() {
+    const sip = $("knTur").value === "sip", yeni = !knSecili;
+    goster($("knSipAlan"), sip); goster($("knTwilioAlan"), !sip); goster($("knTelesekreterKap"), !sip);
+    $("knSid").required = !sip; $("knToken").required = !sip && yeni; $("knSunucu").required = sip;
+    $("knNumaraEtiket").textContent = sip ? "Arayan numara (operatörün verdiği numara)" : "Arayan numara (Twilio numaranız)";
+    $("knNumara").placeholder = sip ? "+908502001122" : "+12025550123";
+    $("knAd").placeholder = sip ? "ör. Operatör SIP hattı" : "ör. Twilio — ABD hattı";
+  }
+  $("knTur").addEventListener("change", knTurAlanlari);
   function knDurumCiz(k) {
     const durum = [], cipler = [];
     if (k && k.hata) durum.push(el("div", { class: "hata-serit", text: "Son test: " + k.hata }));
     const b = k && k.bilgi;
-    if (b) {
+    if (b && k.tur === "sip") {
+      const parca = [];
+      if (b.asterisk_surum) parca.push("Asterisk " + b.asterisk_surum);
+      parca.push("eşitleyici: " + ({ bagli: "çalışıyor", eski: "rapor gecikti", yok: "rapor yok" }[b.esitleyici] || "?"));
+      if (b.kayit) parca.push("kayıt: " + b.kayit);
+      if (b.erisim) parca.push("operatör: " + b.erisim);
+      durum.push(el("div", { class: "yardim", text: parca.join(" · ") + (k.son_test ? " · son test " + tarihSaat(k.son_test) : "") }));
+    } else if (b) {
       durum.push(el("div", { class: "yardim", text: "Twilio hesabı: " + b.hesap_adi + " (" + (b.hesap_turu === "Trial" ? "deneme hesabı: yalnızca doğrulanmış numaralar aranabilir" : b.hesap_turu) + ")" + (k.son_test ? " · son test " + tarihSaat(k.son_test) : "") }));
       if (b.numaralar && b.numaralar.length && yonetici()) {
         for (const n of b.numaralar) {
@@ -1742,15 +1792,20 @@
   }
   function knGirdisi() {
     const fiyat = $("knFiyat").value.trim();
-    return {
-      tur: $("knTur").value, ad: $("knAd").value.trim(), account_sid: $("knSid").value.trim(), auth_token: $("knToken").value.trim() || null,
+    const ortak = {
+      tur: $("knTur").value, ad: $("knAd").value.trim(),
       numara: $("knNumara").value.replace(/[\s()-]/g, ""), calma_sn: Number($("knCalma").value) || 30,
-      dakika_fiyati: fiyat === "" ? null : Number(fiyat), telesekreter: $("knTelesekreter").checked,
-      aktif: $("knAktif").checked,
+      dakika_fiyati: fiyat === "" ? null : Number(fiyat), aktif: $("knAktif").checked,
     };
+    if (ortak.tur === "sip") return { ...ortak,
+      sunucu: $("knSunucu").value.trim(), port: Number($("knPort").value) || 5060, tasima: $("knTasima").value,
+      kullanici: $("knKullanici").value.trim() || null, sifre: $("knSifre").value || null, sifre_sil: $("knSifreSil").checked,
+      kayit: $("knKayit").checked, from_kullanici: $("knFromKullanici").value.trim() || null,
+      numara_bicimi: $("knBicim").value, codec: $("knCodec").value };
+    return { ...ortak, account_sid: $("knSid").value.trim(), auth_token: $("knToken").value.trim() || null, telesekreter: $("knTelesekreter").checked };
   }
   function knSonucMesaji(k) {
-    if (k.durum === "bagli") return hataYaz($("knBilgi"), "Kaydedildi; Twilio bağlantısı başarılı, " + k.numara + " bu hesapta.");
+    if (k.durum === "bagli") return hataYaz($("knBilgi"), k.tur === "sip" ? "Kaydedildi; operatör bağlantısı çalışıyor." : "Kaydedildi; Twilio bağlantısı başarılı, " + k.numara + " bu hesapta.");
     if (k.durum === "hata") return hataYaz($("knHata"), "Kaydedildi ama test başarısız: " + (k.hata || ""));
     hataYaz($("knBilgi"), "Kaydedildi.");
   }
@@ -1775,7 +1830,7 @@
     try {
       const k = await api("/api/v1/kanallar/" + knSecili.id + "/test", { method: "POST" });
       await knYenile(k.id);
-      if (k.durum === "bagli") hataYaz($("knBilgi"), "Bağlantı başarılı: " + k.bilgi.hesap_adi + ", " + k.numara + " bu hesapta.");
+      if (k.durum === "bagli") hataYaz($("knBilgi"), k.tur === "sip" ? "Bağlantı başarılı: operatöre " + (k.bilgi.kayit ? "kayıtlı (" + k.bilgi.kayit + ")" : "erişiliyor") + "." : "Bağlantı başarılı: " + k.bilgi.hesap_adi + ", " + k.numara + " bu hesapta.");
       else hataYaz($("knHata"), "Test başarısız: " + (k.hata || ""));
     } catch (err) { hataYaz($("knHata"), err.message); }
     finally { btn.disabled = false; btn.textContent = "Bağlantıyı test et"; }

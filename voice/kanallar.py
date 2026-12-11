@@ -1,19 +1,21 @@
-"""Kanallar: SERA'nın görüşme yaptığı dış hatlar. İlk tür: telefon (Twilio).
+"""Kanallar: SERA'nın görüşme yaptığı dış hatlar. Türler: telefon — Twilio, telefon — SIP trunk (Asterisk).
 
 Twilio hesabı (Account SID + Auth Token) ve arayan numara panelden eklenir; Auth Token veritabanında
 şifreli tutulur (mcp_yonetimi ile aynı anahtar: SERA_GIZLI_ANAHTAR). Varsayılan kanal yoktur: her arama
 isteği kanal_id gönderir. Ortam değişkenleri (TWILIO_*) yalnızca ilk kurulumda bir kez kanala aktarılır.
+SIP trunk kanalında operatör bilgileri (sunucu, kullanıcı, şifre) Asterisk'e asterisk_sip modülü üzerinden
+aktarılır; şifre aynı şekilde şifreli saklanır.
 """
 
 import asyncio
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from loguru import logger
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from twilio.base.exceptions import TwilioRestException
@@ -31,7 +33,8 @@ ORTAM_ADI = "Twilio (Coolify ayarları)"
 
 @dataclass(frozen=True)
 class TelefonKanali:
-    """Bir görüşmede kullanılacak Twilio bilgileri (Auth Token çözülmüş; yalnızca bellekte)."""
+    """Bir görüşmede kullanılacak kanal bilgileri (gizli değer çözülmüş; yalnızca bellekte).
+    tur=twilio: account_sid + auth_token. tur=sip: auth_token = SIP şifresi, sip = sunucu ayarları."""
 
     id: int | None  # None: yalnızca içe aktarma sırasında
     ad: str
@@ -41,6 +44,8 @@ class TelefonKanali:
     telesekreter: bool
     calma_sn: int
     dakika_fiyati: float | None
+    tur: str = "twilio"
+    sip: dict[str, Any] = field(default_factory=dict)
 
     def istemci(self) -> TwilioClient:
         return TwilioClient(self.account_sid, self.auth_token)
@@ -75,9 +80,24 @@ def ortam_kanali() -> TelefonKanali | None:
 
 def _calisma(k: Kanal) -> TelefonKanali | None:
     token = coz(k.gizli)
+    ay = k.ayarlar or {}
+    if k.tur == "sip":
+        if k.gizli and token is None:
+            return None  # şifre kayıtlı ama çözülemedi
+        return TelefonKanali(
+            id=k.id,
+            ad=k.ad,
+            account_sid="",
+            auth_token=token or "",
+            numara=ay.get("numara", ""),
+            telesekreter=False,
+            calma_sn=int(ay.get("calma_sn") or 30),
+            dakika_fiyati=ay.get("dakika_fiyati"),
+            tur="sip",
+            sip={x: ay.get(x) for x in SIP_ALANLARI},
+        )
     if not token:
         return None
-    ay = k.ayarlar or {}
     return TelefonKanali(
         id=k.id,
         ad=k.ad,
@@ -97,14 +117,18 @@ async def _kanal_var_mi(s: AsyncSession) -> bool:
 async def arama_kanali_sec(s: AsyncSession, kanal_id: int) -> TelefonKanali:
     """Yeni arama için istenen kanal (aktif olmalı). Varsayılan kanal yoktur."""
     k = await s.get(Kanal, kanal_id)
-    if not k or k.tur != "twilio":
+    if not k or k.tur not in KANAL_TURLERI:
         raise HTTPException(status_code=404, detail=f"Kanal bulunamadı (kanal_id={kanal_id})")
     if not k.aktif:
         raise HTTPException(status_code=409, detail=f"{k.ad} kanalı kapalı")
     if not (c := _calisma(k)):
         raise HTTPException(
-            status_code=503, detail=f"{k.ad}: Auth Token çözülemedi (anahtar değişmiş olabilir)"
+            status_code=503, detail=f"{k.ad}: gizli değer çözülemedi (anahtar değişmiş olabilir)"
         )
+    if c.tur == "sip":
+        import asterisk_sip
+
+        asterisk_sip.hazir_mi()  # Asterisk bağlı değilse 503
     return c
 
 
@@ -168,7 +192,14 @@ def _twilio_testi(sid: str, token: str, numara: str) -> dict[str, Any]:
 
 
 async def baglanti_testi(k: Kanal) -> None:
-    """Twilio'ya bağlanır; hesap ve numara bilgisini kanala yazar (durum: bagli | hata)."""
+    """Kanalın bağlantısını dener; sonucu kanala yazar (durum: bagli | hata | bilinmiyor)."""
+    if k.tur == "sip":
+        import asterisk_sip
+
+        await asterisk_sip.baglanti_testi(k)
+        k.son_test = simdi()
+        logger.info("Kanal {} testi: {}", k.ad, k.durum)
+        return
     c = _calisma(k)
     if not c:
         k.durum, k.hata = "hata", "Auth Token çözülemedi"
@@ -198,25 +229,84 @@ async def baglanti_testi(k: Kanal) -> None:
 # ---------------------------------------------------------------- API
 
 
+KANAL_TURLERI = ("twilio", "sip")
+SIP_ALANLARI = ("sunucu", "port", "tasima", "kullanici", "kayit", "from_kullanici", "numara_bicimi", "codec")
+_HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
+_SIP_KULLANICI = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
+
+
 class KanalGirdi(BaseModel):
     ad: str = Field(min_length=2, max_length=80)
-    tur: Literal["twilio"] = "twilio"
-    account_sid: str
-    auth_token: str | None = Field(default=None, max_length=200, description="Boş: kayıtlı değer korunur")
+    tur: Literal["twilio", "sip"] = "twilio"
     numara: str
-    telesekreter: bool = True
     calma_sn: int = Field(default=30, ge=10, le=60)
     dakika_fiyati: float | None = Field(default=None, ge=0, le=5)
     aktif: bool = True
+    # Twilio
+    account_sid: str | None = None
+    auth_token: str | None = Field(default=None, max_length=200, description="Boş: kayıtlı değer korunur")
+    telesekreter: bool = True
+    # SIP trunk
+    sunucu: str | None = Field(default=None, description="Operatörün SIP sunucusu (alan adı ya da IP)")
+    port: int = Field(default=5060, ge=1, le=65535)
+    tasima: Literal["udp", "tcp"] = "udp"
+    kullanici: str | None = Field(default=None, description="SIP kullanıcı adı (IP tabanlı trunk'ta boş)")
+    sifre: str | None = Field(default=None, max_length=128, description="Boş: kayıtlı değer korunur")
+    sifre_sil: bool = False
+    kayit: bool = Field(default=True, description="Operatöre kayıt (REGISTER) olunsun mu")
+    from_kullanici: str | None = Field(
+        default=None, description="From başlığındaki kullanıcı (boş: kullanıcı adı)"
+    )
+    numara_bicimi: Literal["ulusal", "uluslararasi", "e164"] = "ulusal"
+    codec: Literal["alaw", "ulaw", "alaw,ulaw"] = "alaw,ulaw"
 
     @field_validator("ad")
     @classmethod
     def _ad(cls, v: str) -> str:
         return v.strip()
 
+    @field_validator("sunucu")
+    @classmethod
+    def _sunucu(cls, v: str | None) -> str | None:
+        v = (v or "").strip().lower()
+        if v.startswith("sip:"):
+            v = v[4:]
+        if v and not _HOST.match(v):
+            raise ValueError("SIP sunucusu alan adı ya da IP olmalı (ör. sip.operator.com.tr)")
+        return v or None
+
+    @field_validator("kullanici", "from_kullanici")
+    @classmethod
+    def _kullanici(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if v and not _SIP_KULLANICI.match(v):
+            raise ValueError("SIP kullanıcı adı yalnızca harf, rakam ve . _ + - içerebilir")
+        return v or None
+
+    @field_validator("sifre")
+    @classmethod
+    def _sifre(cls, v: str | None) -> str | None:
+        if v and any(c in v for c in "\r\n\x00"):
+            raise ValueError("Şifre satır sonu içeremez")
+        return v or None
+
+    @model_validator(mode="after")
+    def _ture_gore(self) -> "KanalGirdi":
+        if self.tur == "twilio":
+            if not self.account_sid:
+                raise ValueError("Twilio kanalı için Account SID gerekli")
+        else:
+            if not self.sunucu:
+                raise ValueError("SIP trunk için operatörün SIP sunucusu gerekli")
+            if self.kayit and not self.kullanici:
+                raise ValueError("Operatöre kayıt (REGISTER) için SIP kullanıcı adı gerekli")
+        return self
+
     @field_validator("account_sid")
     @classmethod
-    def _sid(cls, v: str) -> str:
+    def _sid(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
         v = v.strip()
         if not re.fullmatch(r"AC[0-9a-fA-F]{32}", v):
             raise ValueError(
@@ -241,14 +331,27 @@ class KanalGirdi(BaseModel):
         return v
 
 
+def _ayarlar(g: KanalGirdi) -> dict[str, Any]:
+    ortak = {"numara": g.numara, "calma_sn": g.calma_sn, "dakika_fiyati": g.dakika_fiyati}
+    if g.tur == "twilio":
+        return ortak | {"account_sid": g.account_sid, "telesekreter": g.telesekreter}
+    return ortak | {x: getattr(g, x) for x in SIP_ALANLARI}
+
+
 def _gorunum(k: Kanal, kullanim: int = 0) -> dict[str, Any]:
     ay = k.ayarlar or {}
+    sip = (
+        {x: ay.get(x) for x in SIP_ALANLARI} | {"sifre_maskeli": maske(coz(k.gizli)) if k.gizli else None}
+        if k.tur == "sip"
+        else None
+    )
     return {
         "id": k.id,
         "ad": k.ad,
         "tur": k.tur,
+        "sip": sip,
         "account_sid": ay.get("account_sid"),
-        "auth_token_maskeli": maske(coz(k.gizli)) if k.gizli else None,
+        "auth_token_maskeli": maske(coz(k.gizli)) if k.gizli and k.tur == "twilio" else None,
         "numara": ay.get("numara"),
         "telesekreter": bool(ay.get("telesekreter", True)),
         "calma_sn": ay.get("calma_sn") or 30,
@@ -303,21 +406,14 @@ async def kanal_ayrintisi(
 async def kanal_ekle(
     g: KanalGirdi, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
 ) -> dict[str, Any]:
-    if not g.auth_token:
+    if g.tur == "twilio" and not g.auth_token:
         raise HTTPException(status_code=422, detail="Auth Token gerekli")
+    if g.tur == "sip" and g.kayit and not g.sifre:
+        raise HTTPException(status_code=422, detail="Operatöre kayıt için SIP şifresi gerekli")
     await _ad_bos_mu(s, g.ad)
+    gizli = g.auth_token if g.tur == "twilio" else g.sifre
     kn = Kanal(
-        ad=g.ad,
-        tur=g.tur,
-        ayarlar={
-            "account_sid": g.account_sid,
-            "numara": g.numara,
-            "telesekreter": g.telesekreter,
-            "calma_sn": g.calma_sn,
-            "dakika_fiyati": g.dakika_fiyati,
-        },
-        gizli=sifrele(g.auth_token),
-        aktif=g.aktif,
+        ad=g.ad, tur=g.tur, ayarlar=_ayarlar(g), gizli=sifrele(gizli) if gizli else None, aktif=g.aktif
     )
     s.add(kn)
     await s.flush()
@@ -332,21 +428,21 @@ async def kanal_guncelle(
     kid: int, g: KanalGirdi, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
 ) -> dict[str, Any]:
     kn = await _getir(s, kid)
+    if g.tur != kn.tur:
+        raise HTTPException(status_code=409, detail="Kanal türü değiştirilemez; yeni kanal ekleyin")
     await _ad_bos_mu(s, g.ad, haric=kid)
     eski = dict(kn.ayarlar or {})
     kn.ad, kn.aktif = g.ad, g.aktif
-    kn.ayarlar = {
-        "account_sid": g.account_sid,
-        "numara": g.numara,
-        "telesekreter": g.telesekreter,
-        "calma_sn": g.calma_sn,
-        "dakika_fiyati": g.dakika_fiyati,
-    }
-    if g.auth_token:
-        kn.gizli = sifrele(g.auth_token)
+    kn.ayarlar = _ayarlar(g)
+    yeni_gizli = g.auth_token if g.tur == "twilio" else g.sifre
+    if yeni_gizli:
+        kn.gizli = sifrele(yeni_gizli)
+    elif g.tur == "sip" and g.sifre_sil:
+        kn.gizli = None
     kn.guncelleme = simdi()
-    # Hesap, numara ya da token değiştiyse bağlantı yeniden denenir
-    if g.auth_token or eski.get("account_sid") != g.account_sid or eski.get("numara") != g.numara:
+    # Bağlantıyı etkileyen bir şey değiştiyse yeniden denenir
+    anahtarlar = ("account_sid", "numara", *SIP_ALANLARI)
+    if yeni_gizli or g.sifre_sil or any(eski.get(x) != kn.ayarlar.get(x) for x in anahtarlar):
         await baglanti_testi(kn)
     await s.commit()
     return _gorunum(kn, (await _kullanim(s)).get(kid, 0))
