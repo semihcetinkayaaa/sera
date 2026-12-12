@@ -8,6 +8,7 @@ aktarılır; şifre aynı şekilde şifreli saklanır.
 """
 
 import asyncio
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -119,6 +120,8 @@ async def arama_kanali_sec(s: AsyncSession, kanal_id: int) -> TelefonKanali:
     k = await s.get(Kanal, kanal_id)
     if not k or k.tur not in KANAL_TURLERI:
         raise HTTPException(status_code=404, detail=f"Kanal bulunamadı (kanal_id={kanal_id})")
+    if k.tur not in TELEFON_TURLERI:
+        raise HTTPException(status_code=422, detail=f"{k.ad} bir telefon kanalı değil (kanal_id={kanal_id})")
     if not k.aktif:
         raise HTTPException(status_code=409, detail=f"{k.ad} kanalı kapalı")
     if not (c := _calisma(k)):
@@ -193,6 +196,12 @@ def _twilio_testi(sid: str, token: str, numara: str) -> dict[str, Any]:
 
 async def baglanti_testi(k: Kanal) -> None:
     """Kanalın bağlantısını dener; sonucu kanala yazar (durum: bagli | hata | bilinmiyor)."""
+    if k.tur == "slack":
+        import slack_kanali
+
+        await slack_kanali.baglanti_testi(k)
+        logger.info("Kanal {} testi: {}", k.ad, k.durum)
+        return
     if k.tur == "sip":
         import asterisk_sip
 
@@ -229,7 +238,10 @@ async def baglanti_testi(k: Kanal) -> None:
 # ---------------------------------------------------------------- API
 
 
-KANAL_TURLERI = ("twilio", "sip")
+TELEFON_TURLERI = ("twilio", "sip")
+KANAL_TURLERI = (*TELEFON_TURLERI, "slack")
+SLACK_ALANLARI = ("agent_id", "izinli_kanallar", "izinli_kisiler")
+_SLACK_HEDEF = re.compile(r"^(#?[a-z0-9._-]{1,80}|[CGUW][A-Z0-9]{6,20}|[^@\s]{1,64}@[^@\s]{1,190})$")
 SIP_ALANLARI = ("sunucu", "port", "tasima", "kullanici", "kayit", "from_kullanici", "numara_bicimi", "codec")
 _HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
 _SIP_KULLANICI = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
@@ -237,8 +249,8 @@ _SIP_KULLANICI = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 
 class KanalGirdi(BaseModel):
     ad: str = Field(min_length=2, max_length=80)
-    tur: Literal["twilio", "sip"] = "twilio"
-    numara: str
+    tur: Literal["twilio", "sip", "slack"] = "twilio"
+    numara: str | None = None
     calma_sn: int = Field(default=30, ge=10, le=60)
     dakika_fiyati: float | None = Field(default=None, ge=0, le=5)
     aktif: bool = True
@@ -259,6 +271,45 @@ class KanalGirdi(BaseModel):
     )
     numara_bicimi: Literal["ulusal", "uluslararasi", "e164"] = "ulusal"
     codec: Literal["alaw", "ulaw", "alaw,ulaw"] = "alaw,ulaw"
+    # Slack
+    slack_bot_token: str | None = Field(
+        default=None, max_length=300, description="xoxb-…; boş: kayıtlı korunur"
+    )
+    slack_app_token: str | None = Field(
+        default=None, max_length=300, description="xapp-…; boş: kayıtlı korunur"
+    )
+    agent_id: int | None = Field(default=None, description="Slack'te cevap verecek agent")
+    izinli_kanallar: list[str] = Field(
+        default_factory=list, max_length=50, description="#ad ya da C… kimliği"
+    )
+    izinli_kisiler: list[str] = Field(
+        default_factory=list, max_length=200, description="e-posta ya da U… kimliği"
+    )
+
+    @field_validator("slack_bot_token", "slack_app_token")
+    @classmethod
+    def _slack_token(cls, v: str | None, info) -> str | None:
+        v = (v or "").strip()
+        if not v:
+            return None
+        onek = "xoxb-" if info.field_name == "slack_bot_token" else "xapp-"
+        if not v.startswith(onek) or any(c.isspace() for c in v):
+            raise ValueError(f"{'Bot' if onek == 'xoxb-' else 'App'} token {onek} ile başlamalı")
+        return v
+
+    @field_validator("izinli_kanallar", "izinli_kisiler")
+    @classmethod
+    def _slack_liste(cls, v: list[str]) -> list[str]:
+        temiz = []
+        for x in v:
+            x = x.strip()
+            if not x:
+                continue
+            if not _SLACK_HEDEF.match(x):
+                raise ValueError(f"Geçersiz Slack kanalı/kişisi: {x[:40]}")
+            if x not in temiz:
+                temiz.append(x)
+        return temiz
 
     @field_validator("ad")
     @classmethod
@@ -292,6 +343,12 @@ class KanalGirdi(BaseModel):
 
     @model_validator(mode="after")
     def _ture_gore(self) -> "KanalGirdi":
+        if self.tur == "slack":
+            if not self.agent_id:
+                raise ValueError("Slack kanalı için cevap verecek agent seçilmeli")
+            return self
+        if not self.numara:
+            raise ValueError("Telefon kanalı için arayan numara gerekli")
         if self.tur == "twilio":
             if not self.account_sid:
                 raise ValueError("Twilio kanalı için Account SID gerekli")
@@ -324,7 +381,9 @@ class KanalGirdi(BaseModel):
 
     @field_validator("numara")
     @classmethod
-    def _numara(cls, v: str) -> str:
+    def _numara(cls, v: str | None) -> str | None:
+        if not v:
+            return None
         v = re.sub(r"[\s()-]", "", v)
         if not E164.match(v):
             raise ValueError("Numara ülke koduyla, + ile başlamalı (ör. +12025550123)")
@@ -332,6 +391,8 @@ class KanalGirdi(BaseModel):
 
 
 def _ayarlar(g: KanalGirdi) -> dict[str, Any]:
+    if g.tur == "slack":
+        return {x: getattr(g, x) for x in SLACK_ALANLARI}
     ortak = {"numara": g.numara, "calma_sn": g.calma_sn, "dakika_fiyati": g.dakika_fiyati}
     if g.tur == "twilio":
         return ortak | {"account_sid": g.account_sid, "telesekreter": g.telesekreter}
@@ -345,11 +406,24 @@ def _gorunum(k: Kanal, kullanim: int = 0) -> dict[str, Any]:
         if k.tur == "sip"
         else None
     )
+    slack = None
+    if k.tur == "slack":
+        import slack_kanali
+
+        g = slack_kanali.gizli_coz(k)
+        calisan = slack_kanali.BAGLANTILAR.get(k.id)
+        slack = {x: ay.get(x) for x in SLACK_ALANLARI} | {
+            "bot_token_maskeli": maske(g.get("bot")),
+            "app_token_maskeli": maske(g.get("app")),
+            "baglanti": calisan.durum if calisan else "kapali",
+            "baglanti_hatasi": calisan.hata if calisan else None,
+        }
     return {
         "id": k.id,
         "ad": k.ad,
         "tur": k.tur,
         "sip": sip,
+        "slack": slack,
         "account_sid": ay.get("account_sid"),
         "auth_token_maskeli": maske(coz(k.gizli)) if k.gizli and k.tur == "twilio" else None,
         "numara": ay.get("numara"),
@@ -410,8 +484,20 @@ async def kanal_ekle(
         raise HTTPException(status_code=422, detail="Auth Token gerekli")
     if g.tur == "sip" and g.kayit and not g.sifre:
         raise HTTPException(status_code=422, detail="Operatöre kayıt için SIP şifresi gerekli")
+    if g.tur == "slack":
+        if not (g.slack_bot_token and g.slack_app_token):
+            raise HTTPException(
+                status_code=422, detail="Slack için Bot token (xoxb-) ve App token (xapp-) gerekli"
+            )
+        await _agent_var_mi(s, g.agent_id)
     await _ad_bos_mu(s, g.ad)
-    gizli = g.auth_token if g.tur == "twilio" else g.sifre
+    gizli = (
+        json.dumps({"bot": g.slack_bot_token, "app": g.slack_app_token})
+        if g.tur == "slack"
+        else g.auth_token
+        if g.tur == "twilio"
+        else g.sifre
+    )
     kn = Kanal(
         ad=g.ad, tur=g.tur, ayarlar=_ayarlar(g), gizli=sifrele(gizli) if gizli else None, aktif=g.aktif
     )
@@ -420,6 +506,7 @@ async def kanal_ekle(
     await baglanti_testi(kn)
     await s.commit()
     logger.info("Kanal eklendi: {} ({})", kn.ad, k.kullanici.eposta if k.kullanici else "API")
+    _slack_eslestir(kn)
     return _gorunum(kn)
 
 
@@ -434,17 +521,26 @@ async def kanal_guncelle(
     eski = dict(kn.ayarlar or {})
     kn.ad, kn.aktif = g.ad, g.aktif
     kn.ayarlar = _ayarlar(g)
-    yeni_gizli = g.auth_token if g.tur == "twilio" else g.sifre
+    if g.tur == "slack":
+        import slack_kanali
+
+        await _agent_var_mi(s, g.agent_id)
+        mevcut = slack_kanali.gizli_coz(kn)
+        yeni = {"bot": g.slack_bot_token or mevcut.get("bot"), "app": g.slack_app_token or mevcut.get("app")}
+        yeni_gizli = json.dumps(yeni) if yeni != mevcut else None
+    else:
+        yeni_gizli = g.auth_token if g.tur == "twilio" else g.sifre
     if yeni_gizli:
         kn.gizli = sifrele(yeni_gizli)
     elif g.tur == "sip" and g.sifre_sil:
         kn.gizli = None
     kn.guncelleme = simdi()
     # Bağlantıyı etkileyen bir şey değiştiyse yeniden denenir
-    anahtarlar = ("account_sid", "numara", *SIP_ALANLARI)
+    anahtarlar = ("account_sid", "numara", *SIP_ALANLARI, *SLACK_ALANLARI)
     if yeni_gizli or g.sifre_sil or any(eski.get(x) != kn.ayarlar.get(x) for x in anahtarlar):
         await baglanti_testi(kn)
     await s.commit()
+    _slack_eslestir(kn)
     return _gorunum(kn, (await _kullanim(s)).get(kid, 0))
 
 
@@ -467,3 +563,20 @@ async def kanal_sil(kid: int, k: Kimlik = Depends(yonetici), s: AsyncSession = D
     await s.delete(kn)
     await s.commit()
     logger.info("Kanal silindi: {}", kn.ad)
+    _slack_eslestir(kn)
+
+
+def _slack_eslestir(kn: Kanal) -> None:
+    """Slack kanalı eklendi / değişti / silindi: Socket Mode bağlantılarını arka planda güncelle."""
+    if kn.tur == "slack":
+        import slack_kanali
+
+        slack_kanali.eslestir_arkada()
+
+
+async def _agent_var_mi(s: AsyncSession, agent_id: int | None) -> None:
+    from db import Agent
+
+    a = await s.get(Agent, agent_id) if agent_id else None
+    if not a or not a.aktif:
+        raise HTTPException(status_code=422, detail=f"Agent bulunamadı ya da kapalı (agent_id={agent_id})")

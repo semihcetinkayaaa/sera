@@ -46,6 +46,7 @@ import bilgi
 import kanallar
 import mcp_yonetimi
 import skiller
+import slack_kanali
 from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
 from analiz import webhooka_gonder
 from bot import anahtarlari_kontrol_et, ayar, run_bot
@@ -104,8 +105,13 @@ async def yasam(app: FastAPI):
             ses_baglandi=lambda gid: bool(CANLI.get(gid, {}).get("ws_baglandi")),
         )
     )
+    slack_kanali.kur(
+        slack_kanali.Geri(agent_hazirla=slack_agenti, araclar=slack_araclari, talimat=slack_talimati)
+    )
+    slack_kanali.eslestir_arkada()
     yield
     await asterisk_sip.ARI.durdur()
+    await slack_kanali.kapat()
 
 
 async def _zenginlestir(s: AsyncSession, agent: dict[str, Any]) -> dict[str, Any]:
@@ -127,6 +133,39 @@ async def gorusme_agenti(s: AsyncSession, agent: dict[str, Any]) -> dict[str, An
     ana = await _zenginlestir(s, agent)
     ana["_alt"] = await alt_agentler.calisma_alt_agentleri(s, agent, _zenginlestir)
     return ana
+
+
+async def slack_agenti(agent_id: int) -> dict[str, Any]:
+    """Slack'te cevap verecek agent: kendi kaynaklarıyla (MCP, bilgi tabanı, skill'ler)."""
+    async with OturumYapici() as s:
+        return await _zenginlestir(s, await agent_sec(s, agent_id))
+
+
+async def slack_araclari(agent: dict[str, Any], denetci: Any) -> list:
+    """Slack yazışmasında agent'ın araçları: MCP + bilgi tabanı + skill yükleme (telefon araçları yok)."""
+    from bot import araclari_baglan
+
+    mcp = await araclari_baglan(agent)
+    liste = list(mcp.standard_tools if mcp else [])
+    if agent.get("_bilgi"):
+        liste.append(
+            bilgi.arama_araci(
+                agent["_bilgi"], olay=lambda t, a, ay: denetci.sistem_olayi(t, a, ay, "arama", "arandı")
+            )
+        )
+    skill_araci = skiller.yukleme_araci(
+        agent.get("_skiller") or [],
+        olay=lambda t, a, ay: denetci.sistem_olayi(t, a, ay, "skill", "yüklendi"),
+    )
+    if skill_araci:
+        liste.append(skill_araci)
+    return liste
+
+
+def slack_talimati(agent: dict[str, Any]) -> str:
+    from bot import sistem_talimati
+
+    return sistem_talimati(agent["kisilik"]) + skiller.sistem_bolumu(agent.get("_skiller") or [])
 
 
 app = FastAPI(title="SERA", docs_url=None, redoc_url=None, openapi_url=None, lifespan=yasam)
@@ -641,8 +680,10 @@ async def ozet(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
     otuz_gun = bugun - timedelta(days=30)
     gercek = Arama.kaynak != "test"
     aktif = await s.scalar(select(func.count()).where(Arama.durum != "bitti", gercek))
-    son = list(await s.scalars(select(Arama).where(Arama.olusturma >= otuz_gun, gercek)))
+    tumu = list(await s.scalars(select(Arama).where(Arama.olusturma >= otuz_gun, gercek)))
+    son = [a for a in tumu if a.kaynak != "slack"]  # arama sayıları: Slack yazışmaları hariç
     bugunku = [a for a in son if utc(a.olusturma) >= bugun]
+    bugun_tumu = [a for a in tumu if utc(a.olusturma) >= bugun]
 
     def toplam_maliyet(liste: list[Arama]) -> float:
         return round(sum((a.maliyet or {}).get("toplam", 0.0) for a in liste), 4)
@@ -653,9 +694,9 @@ async def ozet(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
         "bugun": len(bugunku),
         "bugun_ustlenilen": sum(1 for a in biten if a.karar == "ustlendi"),
         "bugun_ulasilamayan": sum(1 for a in biten if a.karar == "ulasilamadi"),
-        "bugun_maliyet": toplam_maliyet(bugunku),
+        "bugun_maliyet": toplam_maliyet(bugun_tumu),
         "otuz_gun": len(son),
-        "otuz_gun_maliyet": toplam_maliyet(son),
+        "otuz_gun_maliyet": toplam_maliyet(tumu),
     }
 
 

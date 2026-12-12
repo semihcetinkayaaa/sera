@@ -667,7 +667,7 @@
           <form class="icerik" id="knForm" autocomplete="off" style="display:grid;gap:12px">
             <div class="mcp-ust">
               <div><label for="knTur">Kanal türü</label>
-                <select id="knTur"><option value="twilio">Telefon — Twilio</option><option value="sip">Telefon — SIP trunk (operatör)</option></select></div>
+                <select id="knTur"><option value="twilio">Telefon — Twilio</option><option value="sip">Telefon — SIP trunk (operatör)</option><option value="slack">Slack — SERA ile yazışma</option></select></div>
               <div><label for="knAd">Ad</label><input id="knAd" required minlength="2" maxlength="80" placeholder="ör. Twilio — ABD hattı"></div>
             </div>
             <div id="knSipAlan" class="gizli" style="display:grid;gap:12px">
@@ -697,6 +697,67 @@
                   <label class="onay" style="margin:0"><input type="checkbox" id="knKayit"> Operatöre kayıt ol (REGISTER) — IP tabanlı trunk'ta kapatın</label></div>
               </div>
             </div>
+            <div id="knSlackAlan" class="gizli" style="display:grid;gap:12px">
+              <p class="yardim" style="margin:0">Slack'te <b>@SERA</b> diye etiketleyen ya da SERA'ya özel mesaj atan izinli kişilere seçilen agent cevap verir; konuşma thread'de sürer. Bağlantı Socket Mode ile kurulur (dışarı açık adres gerekmez).</p>
+              <details><summary style="cursor:pointer">Slack uygulaması nasıl oluşturulur? (bir kez)</summary>
+                <ol class="yardim" style="margin:8px 0 0 18px;padding:0;display:grid;gap:4px">
+                  <li><b>api.slack.com/apps</b> → <b>Create New App</b> → <b>From a manifest</b> → workspace'i seç.</li>
+                  <li>Aşağıdaki metni yapıştır → <b>Create</b> → <b>Install to Workspace</b> → izin ver.</li>
+                  <li><b>OAuth &amp; Permissions</b> sayfasındaki <b>Bot User OAuth Token</b> (xoxb-…) → aşağıdaki Bot token.</li>
+                  <li><b>Basic Information → App-Level Tokens → Generate</b>, kapsam <b>connections:write</b> → çıkan xapp-… → App token.</li>
+                  <li>SERA'nın cevap vereceği Slack kanallarında <b>/invite @SERA</b> yaz.</li>
+                </ol>
+                <pre id="knSlackManifest" style="white-space:pre;overflow:auto;max-height:220px;font-size:12px;margin-top:8px">display_information:
+  name: SERA
+  description: SERA operasyon asistanı
+features:
+  app_home:
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: SERA
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - chat:write
+      - channels:history
+      - groups:history
+      - im:history
+      - channels:read
+      - groups:read
+      - users:read
+      - users:read.email
+      - reactions:write
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+      - message.channels
+      - message.groups
+      - message.im
+  interactivity:
+    is_enabled: false
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false</pre>
+              </details>
+              <div class="mcp-ust">
+                <div><label for="knSlackBot">Bot token</label><input id="knSlackBot" type="password" autocomplete="new-password" maxlength="300" spellcheck="false" placeholder="xoxb-…"></div>
+                <div><label for="knSlackApp">App token</label><input id="knSlackApp" type="password" autocomplete="new-password" maxlength="300" spellcheck="false" placeholder="xapp-…"></div>
+              </div>
+              <div class="mcp-ust">
+                <div><label for="knSlackAgent">Cevap verecek agent</label><select id="knSlackAgent"></select></div>
+                <div></div>
+              </div>
+              <div class="mcp-ust">
+                <div><label for="knSlackKanallar">İzinli Slack kanalları (satır başına bir tane)</label><textarea id="knSlackKanallar" rows="3" placeholder="#ops&#10;#alarmlar"></textarea>
+                  <p class="yardim">SERA yalnızca bu kanallarda cevap verir. Kanal adı (#ops) ya da kimliği (C0123…).</p></div>
+                <div><label for="knSlackKisiler">İzinli kişiler (satır başına bir tane)</label><textarea id="knSlackKisiler" rows="3" placeholder="ad@sirket.com"></textarea>
+                  <p class="yardim">E-posta ya da Slack kimliği (U0123…). Boşsa izinli kanallardaki herkes yazabilir; özel mesaj (DM) yalnızca listedekilere açıktır.</p></div>
+              </div>
+            </div>
             <div class="mcp-ust" id="knTwilioAlan">
               <div><label for="knSid">Account SID</label><input id="knSid" required placeholder="AC…" maxlength="34" spellcheck="false">
                 <p class="yardim">Twilio Console ana sayfasında, "Account Info" bölümünde.</p></div>
@@ -704,13 +765,13 @@
                 <p class="yardim">Şifreli saklanır; kaydettikten sonra yalnızca son 4 karakteri görünür.</p></div>
             </div>
             <div class="mcp-ust">
-              <div><label for="knNumara" id="knNumaraEtiket">Arayan numara (Twilio numaranız)</label><input id="knNumara" required inputmode="tel" placeholder="+12025550123" maxlength="20">
+              <div id="knNumaraKap"><label for="knNumara" id="knNumaraEtiket">Arayan numara (Twilio numaranız)</label><input id="knNumara" required inputmode="tel" placeholder="+12025550123" maxlength="20">
                 <div id="knNumaralar" class="numara-cipleri"></div></div>
               <div><label for="knCalma">Çalma süresi (saniye)</label><input id="knCalma" type="number" min="10" max="60" step="1">
                 <p class="yardim">Bu süre içinde açılmazsa arama "cevapsız" sayılır.</p></div>
             </div>
             <div class="mcp-ust">
-              <div><label for="knFiyat">Dakika fiyatı (USD, isteğe bağlı)</label><input id="knFiyat" type="number" min="0" max="5" step="0.0001" placeholder="ör. 0.014">
+              <div id="knFiyatKap"><label for="knFiyat">Dakika fiyatı (USD, isteğe bağlı)</label><input id="knFiyat" type="number" min="0" max="5" step="0.0001" placeholder="ör. 0.014">
                 <p class="yardim">Maliyet hesabında kullanılır; her başlayan dakika ücretlendirilir.</p></div>
               <div style="display:grid;gap:6px;align-content:start">
                 <label>&nbsp;</label>
@@ -1697,7 +1758,7 @@
   const KN_DURUM = { bagli: ["Bağlı", "r-ok"], hata: ["Sorun var", "r-bad"], bilinmiyor: ["Denenmedi", ""] };
   async function kanalSeciminiYenile() {
     let v; try { v = await api("/api/v1/kanallar"); } catch { return; }
-    const aktifler = v.kanallar.filter((k) => k.aktif), sec = $("kanalSec"), onceki = sec.value;
+    const aktifler = v.kanallar.filter((k) => k.aktif && k.tur !== "slack"), sec = $("kanalSec"), onceki = sec.value;
     sec.replaceChildren(el("option", { value: "", text: aktifler.length ? "— Kanal seçin —" : "Aktif kanal yok (Kanallar sekmesi)" }),
       ...aktifler.map((k) => el("option", { value: k.id, text: k.ad + " · " + k.numara + " · #" + k.id })));
     if (aktifler.some((k) => String(k.id) === onceki)) sec.value = onceki;
@@ -1714,7 +1775,7 @@
       const b = el("button", { type: "button", class: "ag-oge" + (k.id === seciliId ? " secili" : "") + (k.aktif ? "" : " kapali") },
         el("b", {}, el("span", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "nokta " + k.durum }), "☎️ " + k.ad),
           !k.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : null),
-        el("small", { text: "#" + k.id + " · " + (k.tur === "sip" ? "SIP trunk · " + ((k.sip && k.sip.sunucu) || "") : "Telefon — Twilio") + " · " + k.numara }),
+        el("small", { text: "#" + k.id + " · " + (k.tur === "slack" ? "Slack · " + ({ bagli: "bağlı", hata: "bağlantı hatası", baglaniyor: "bağlanıyor", kapali: "bağlı değil" }[k.slack && k.slack.baglanti] || "") : (k.tur === "sip" ? "SIP trunk · " + ((k.sip && k.sip.sunucu) || "") : "Telefon — Twilio") + " · " + k.numara) }),
         el("small", { text: k.arama_sayisi + " arama" + (k.son_test ? " · test " + tarihSaat(k.son_test) : "") }));
       b.addEventListener("click", () => { knListesiCiz(k.id); knAc(k.id); });
       return b;
@@ -1728,7 +1789,7 @@
   }
   function knFormu(k) {
     knSecili = k; const yeni = !k, duzenler = yonetici();
-    $("knBaslik").textContent = yeni ? "Yeni kanal" : "☎️ " + k.ad + "  #" + k.id;
+    $("knBaslik").textContent = yeni ? "Yeni kanal" : (k.tur === "slack" ? "💬 " : "☎️ ") + k.ad + "  #" + k.id;
     const [durumAd, durumSinif] = KN_DURUM[(k && k.durum) || "bilinmiyor"] || [k && k.durum, ""];
     $("knRozetler").replaceChildren(...(yeni ? [] : [
       el("span", { class: "rozet " + durumSinif, text: durumAd }),
@@ -1747,7 +1808,15 @@
     $("knFiyat").value = k && k.dakika_fiyati != null ? k.dakika_fiyati : "";
     $("knTelesekreter").checked = k ? k.telesekreter : true;
     $("knAktif").checked = k ? k.aktif : true;
-    for (const e of $("knForm").querySelectorAll("input, select")) e.disabled = !duzenler;
+    const sl = (k && k.slack) || {};
+    $("knSlackBot").value = ""; $("knSlackApp").value = "";
+    $("knSlackBot").placeholder = sl.bot_token_maskeli ? "Kayıtlı: " + sl.bot_token_maskeli + " (değiştirmek için yazın)" : "xoxb-…";
+    $("knSlackApp").placeholder = sl.app_token_maskeli ? "Kayıtlı: " + sl.app_token_maskeli + " (değiştirmek için yazın)" : "xapp-…";
+    $("knSlackAgent").replaceChildren(el("option", { value: "", text: "— Agent seçin —" }),
+      ...agentlar.filter((a) => a.aktif || a.id === sl.agent_id).map((a) => el("option", { value: a.id, text: a.ad + " · #" + a.id })));
+    $("knSlackAgent").value = sl.agent_id || "";
+    $("knSlackKanallar").value = (sl.izinli_kanallar || []).join("\n"); $("knSlackKisiler").value = (sl.izinli_kisiler || []).join("\n");
+    for (const e of $("knForm").querySelectorAll("input, select, textarea")) e.disabled = !duzenler;
     $("knTur").disabled = !duzenler || !yeni; // tür sonradan değiştirilemez
     knTurAlanlari();
     goster($("knSaltOkunur"), !duzenler); goster($("knKaydet"), duzenler);
@@ -1756,9 +1825,12 @@
     knDurumCiz(k);
   }
   function knTurAlanlari() {
-    const sip = $("knTur").value === "sip", yeni = !knSecili;
-    goster($("knSipAlan"), sip); goster($("knTwilioAlan"), !sip); goster($("knTelesekreterKap"), !sip);
-    $("knSid").required = !sip; $("knToken").required = !sip && yeni; $("knSunucu").required = sip;
+    const tur = $("knTur").value, sip = tur === "sip", slack = tur === "slack", twilio = tur === "twilio", yeni = !knSecili;
+    goster($("knSipAlan"), sip); goster($("knTwilioAlan"), twilio); goster($("knTelesekreterKap"), twilio);
+    goster($("knSlackAlan"), slack); goster($("knNumaraKap").closest(".mcp-ust"), !slack); goster($("knFiyatKap"), !slack);
+    $("knSid").required = twilio; $("knToken").required = twilio && yeni; $("knSunucu").required = sip; $("knNumara").required = !slack;
+    $("knSlackBot").required = slack && yeni; $("knSlackApp").required = slack && yeni; $("knSlackAgent").required = slack;
+    if (slack) { $("knAd").placeholder = "ör. Slack — ops ekibi"; return; }
     $("knNumaraEtiket").textContent = sip ? "Arayan numara (operatörün verdiği numara)" : "Arayan numara (Twilio numaranız)";
     $("knNumara").placeholder = sip ? "+908502001122" : "+12025550123";
     $("knAd").placeholder = sip ? "ör. Operatör SIP hattı" : "ör. Twilio — ABD hattı";
@@ -1768,6 +1840,17 @@
     const durum = [], cipler = [];
     if (k && k.hata) durum.push(el("div", { class: "hata-serit", text: "Son test: " + k.hata }));
     const b = k && k.bilgi;
+    if (k && k.tur === "slack") {
+      const sl = k.slack || {}, parca = [];
+      if (b && b.takim) parca.push("Workspace: " + b.takim + (b.bot_adi ? " · @" + b.bot_adi : ""));
+      parca.push("bağlantı: " + ({ bagli: "bağlı", hata: "hata", baglaniyor: "bağlanıyor", kapali: "bağlı değil" }[sl.baglanti] || "?"));
+      if (b && b.kanal_sayisi != null) parca.push(b.kanal_sayisi + " kanal, " + b.kisi_sayisi + " kişi tanındı");
+      durum.push(el("div", { class: "yardim", text: parca.join(" · ") + (k.son_test ? " · son test " + tarihSaat(k.son_test) : "") }));
+      if (sl.baglanti_hatasi) durum.push(el("div", { class: "hata-serit", text: "Bağlantı: " + sl.baglanti_hatasi }));
+      if (k.arama_sayisi) durum.push(el("div", { class: "yardim", text: "Bu kanaldaki yazışma: " + k.arama_sayisi }));
+      $("knNumaralar").replaceChildren(); $("knDurum").replaceChildren(...durum);
+      return;
+    }
     if (b && k.tur === "sip") {
       const parca = [];
       if (b.asterisk_surum) parca.push("Asterisk " + b.asterisk_surum);
@@ -1797,6 +1880,10 @@
       numara: $("knNumara").value.replace(/[\s()-]/g, ""), calma_sn: Number($("knCalma").value) || 30,
       dakika_fiyati: fiyat === "" ? null : Number(fiyat), aktif: $("knAktif").checked,
     };
+    const satirlar = (id) => $(id).value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+    if (ortak.tur === "slack") return { tur: "slack", ad: ortak.ad, aktif: ortak.aktif,
+      slack_bot_token: $("knSlackBot").value.trim() || null, slack_app_token: $("knSlackApp").value.trim() || null,
+      agent_id: Number($("knSlackAgent").value) || null, izinli_kanallar: satirlar("knSlackKanallar"), izinli_kisiler: satirlar("knSlackKisiler") };
     if (ortak.tur === "sip") return { ...ortak,
       sunucu: $("knSunucu").value.trim(), port: Number($("knPort").value) || 5060, tasima: $("knTasima").value,
       kullanici: $("knKullanici").value.trim() || null, sifre: $("knSifre").value || null, sifre_sil: $("knSifreSil").checked,
@@ -1805,7 +1892,7 @@
     return { ...ortak, account_sid: $("knSid").value.trim(), auth_token: $("knToken").value.trim() || null, telesekreter: $("knTelesekreter").checked };
   }
   function knSonucMesaji(k) {
-    if (k.durum === "bagli") return hataYaz($("knBilgi"), k.tur === "sip" ? "Kaydedildi; operatör bağlantısı çalışıyor." : "Kaydedildi; Twilio bağlantısı başarılı, " + k.numara + " bu hesapta.");
+    if (k.durum === "bagli") return hataYaz($("knBilgi"), k.tur === "slack" ? "Kaydedildi; Slack token'ları geçerli. Bağlantı birkaç saniye içinde kurulur (Bağlantıyı test et ile kontrol edin)." : k.tur === "sip" ? "Kaydedildi; operatör bağlantısı çalışıyor." : "Kaydedildi; Twilio bağlantısı başarılı, " + k.numara + " bu hesapta.");
     if (k.durum === "hata") return hataYaz($("knHata"), "Kaydedildi ama test başarısız: " + (k.hata || ""));
     hataYaz($("knBilgi"), "Kaydedildi.");
   }
@@ -1830,7 +1917,7 @@
     try {
       const k = await api("/api/v1/kanallar/" + knSecili.id + "/test", { method: "POST" });
       await knYenile(k.id);
-      if (k.durum === "bagli") hataYaz($("knBilgi"), k.tur === "sip" ? "Bağlantı başarılı: operatöre " + (k.bilgi.kayit ? "kayıtlı (" + k.bilgi.kayit + ")" : "erişiliyor") + "." : "Bağlantı başarılı: " + k.bilgi.hesap_adi + ", " + k.numara + " bu hesapta.");
+      if (k.durum === "bagli") hataYaz($("knBilgi"), k.tur === "slack" ? "Bağlantı başarılı: " + (k.bilgi.takim || "Slack") + " workspace'inde @" + (k.bilgi.bot_adi || "SERA") + "." : k.tur === "sip" ? "Bağlantı başarılı: operatöre " + (k.bilgi.kayit ? "kayıtlı (" + k.bilgi.kayit + ")" : "erişiliyor") + "." : "Bağlantı başarılı: " + k.bilgi.hesap_adi + ", " + k.numara + " bu hesapta.");
       else hataYaz($("knHata"), "Test başarısız: " + (k.hata || ""));
     } catch (err) { hataYaz($("knHata"), err.message); }
     finally { btn.disabled = false; btn.textContent = "Bağlantıyı test et"; }
