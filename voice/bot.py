@@ -63,6 +63,7 @@ from pipecat.turns.user_start import MinWordsUserTurnStartStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
+import metrikler
 from alt_agentler import Devirci
 from analiz import gorusmeyi_degerlendir
 from bilgi import arama_araci
@@ -612,6 +613,7 @@ async def run_bot(
     @gecikme.event_handler("on_latency_measured")
     async def on_latency_measured(observer, saniye: float):
         logger.info("⏱  Cevap gecikmesi: {:.0f} ms", saniye * 1000)
+        metrikler.cevap_gecikmesi(kanal, saniye)
 
     @gecikme.event_handler("on_latency_breakdown")
     async def on_latency_breakdown(observer, breakdown):

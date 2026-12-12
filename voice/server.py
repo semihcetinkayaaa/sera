@@ -45,6 +45,7 @@ import asterisk_sip
 import bilgi
 import kanallar
 import mcp_yonetimi
+import metrikler
 import skiller
 import slack_kanali
 from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
@@ -58,6 +59,7 @@ from tarayici import MetinSerializer, TarayiciSerializer
 
 # Süren aramaların bellekteki çalışma bilgisi (gizli ses adresi, canlı döküm). Kalıcı her şey veritabanında.
 CANLI: dict[str, dict[str, Any]] = {}
+metrikler.AKTIF_GORUSME = CANLI.__len__
 
 E164 = re.compile(r"^\+[1-9]\d{7,14}$")
 SON_DURUMLAR = {"completed", "busy", "no-answer", "failed", "canceled"}
@@ -176,6 +178,7 @@ app.include_router(bilgi.yonlendirici)
 app.include_router(skiller.yonlendirici)
 app.include_router(kanallar.yonlendirici)
 app.include_router(asterisk_sip.yonlendirici)
+app.include_router(metrikler.yonlendirici)
 
 
 def maskele(telefon: str) -> str:
@@ -313,6 +316,12 @@ async def _sonuclandir(gid: str) -> None:
         await s.commit()
         await s.refresh(a)
         logger.info("☎️  Arama {} bitti: {} / {}", gid[:8], a.arama_sonucu, a.karar)
+        kanal_nesnesi = calisma.get("kanal")
+        metrikler.gorusme_bitti(
+            a,
+            kanal_nesnesi.tur if kanal_nesnesi else (a.kaynak if a.kaynak in ("web", "test") else "yok"),
+            maliyet,
+        )
         gorunus = gorunum(a)
         tur, bildirim_url = a.tur, a.geri_bildirim_url
     if tur == "kriz":

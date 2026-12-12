@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,6 +27,7 @@ from slack_sdk.socket_mode.response import SocketModeResponse
 from slack_sdk.web.async_client import AsyncWebClient
 from sqlalchemy import select
 
+import metrikler
 from db import Arama, Kanal, OturumYapici, simdi, utc
 from maliyet import claude_maliyeti
 from mcp_yonetimi import coz
@@ -230,6 +232,7 @@ class SlackBaglantisi:
                     e["user"] in self._kisiler,
                 )
                 if tur == "app_mention" or dm:
+                    metrikler.slack_mesaji(self.ad, "reddedildi")
                     await self._yaz(
                         kanal,
                         thread,
@@ -287,9 +290,13 @@ class SlackBaglantisi:
         kilit = self._kilitler.setdefault(anahtar, asyncio.Lock())
         async with kilit:
             await self._tepki(kanal, ts, "hourglass_flowing_sand", True)
+            t0 = time.monotonic()
             try:
                 cevap, ozet = await self._calistir(anahtar, kanal, thread, ts, metin, dm)
+                metrikler.slack_mesaji(self.ad, "cevaplandi", time.monotonic() - t0)
+                metrikler.slack_ozeti(ozet)
             except Exception as e:
+                metrikler.slack_mesaji(self.ad, "hata")
                 logger.exception("Slack cevabı üretilemedi: {}", e)
                 cevap, ozet = (
                     "Şu an cevap veremiyorum, bir hata oluştu. Biraz sonra tekrar dener misiniz?",
