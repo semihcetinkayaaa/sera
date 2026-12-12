@@ -14,7 +14,8 @@ Veri:
 import json
 from pathlib import Path
 
-PROM = {"type": "prometheus", "uid": "${DS_PROM}"}
+PROM = {"type": "prometheus", "uid": "${DS_PROM}"}  # SERA'nın kendi Prometheus'u (izleme/docker-compose.yml)
+SUNUCU = {"type": "prometheus", "uid": "${DS_SUNUCU}"}  # sunucunun genel Prometheus'u (cAdvisor), yalnızca okunur
 LOKI = {"type": "loki", "uid": "${DS_LOKI}"}
 GERCEK = 'kaynak!="test"'  # test görüşmeleri sayılmaz
 _ids = iter(range(1, 1000))
@@ -22,7 +23,7 @@ _ids = iter(range(1, 1000))
 
 def hedef(expr, legend="", *, ds=PROM, instant=False):
     t = {"refId": "A", "datasource": ds, "editorMode": "code", "expr": expr, "legendFormat": legend}
-    if ds is PROM:
+    if ds is not LOKI:
         t |= {"instant": instant, "range": not instant}
     else:
         t |= {"queryType": "range"}
@@ -184,13 +185,13 @@ p += [
         hedef("sum(asterisk_bridges_count)", "köprü"),
     ], (0, y, 8, 8), aciklama="Asterisk res_prometheus (job asterisk). Boşsa Asterisk metrikleri kazınmıyor"),
     zaman("CPU (çekirdek)", [
-        hedef(f"sum(rate(container_cpu_usage_seconds_total{{{SERA_C}}}[$__rate_interval]))", "SERA"),
-        hedef(f"sum(rate(container_cpu_usage_seconds_total{{{AST_C}}}[$__rate_interval]))", "Asterisk"),
-    ], (8, y, 8, 8)),
+        hedef(f"sum(rate(container_cpu_usage_seconds_total{{{SERA_C}}}[$__rate_interval]))", "SERA", ds=SUNUCU),
+        hedef(f"sum(rate(container_cpu_usage_seconds_total{{{AST_C}}}[$__rate_interval]))", "Asterisk", ds=SUNUCU),
+    ], (8, y, 8, 8), ds=SUNUCU, aciklama="Sunucunun genel Prometheus'u (cAdvisor), yalnızca okunur"),
     zaman("Bellek", [
-        hedef(f"sum(container_memory_working_set_bytes{{{SERA_C}}})", "SERA"),
-        hedef(f"sum(container_memory_working_set_bytes{{{AST_C}}})", "Asterisk"),
-    ], (16, y, 8, 8), birim="bytes"),
+        hedef(f"sum(container_memory_working_set_bytes{{{SERA_C}}})", "SERA", ds=SUNUCU),
+        hedef(f"sum(container_memory_working_set_bytes{{{AST_C}}})", "Asterisk", ds=SUNUCU),
+    ], (16, y, 8, 8), birim="bytes", ds=SUNUCU),
 ]
 y += 8
 # ---------------------------------------------------------------- loglar
@@ -217,8 +218,9 @@ p += [
 
 pano = {
     "__inputs": [
-        {"name": "DS_PROM", "label": "prometheus", "type": "datasource", "pluginId": "prometheus", "pluginName": "Prometheus"},
-        {"name": "DS_LOKI", "label": "loki", "type": "datasource", "pluginId": "loki", "pluginName": "Loki"},
+        {"name": "DS_PROM", "label": "sera-prometheus", "description": "SERA'nın kendi Prometheus'u", "type": "datasource", "pluginId": "prometheus", "pluginName": "Prometheus"},
+        {"name": "DS_SUNUCU", "label": "prometheus (sunucu / cAdvisor)", "description": "CPU ve bellek grafikleri için sunucunun genel Prometheus'u", "type": "datasource", "pluginId": "prometheus", "pluginName": "Prometheus"},
+        {"name": "DS_LOKI", "label": "loki (loglar)", "type": "datasource", "pluginId": "loki", "pluginName": "Loki"},
     ],
     "__requires": [
         {"type": "datasource", "id": "prometheus", "name": "Prometheus", "version": "1.0.0"},

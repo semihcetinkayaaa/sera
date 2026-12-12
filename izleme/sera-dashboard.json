@@ -2,14 +2,23 @@
   "__inputs": [
     {
       "name": "DS_PROM",
-      "label": "prometheus",
+      "label": "sera-prometheus",
+      "description": "SERA'nın kendi Prometheus'u",
+      "type": "datasource",
+      "pluginId": "prometheus",
+      "pluginName": "Prometheus"
+    },
+    {
+      "name": "DS_SUNUCU",
+      "label": "prometheus (sunucu / cAdvisor)",
+      "description": "CPU ve bellek grafikleri için sunucunun genel Prometheus'u",
       "type": "datasource",
       "pluginId": "prometheus",
       "pluginName": "Prometheus"
     },
     {
       "name": "DS_LOKI",
-      "label": "loki",
+      "label": "loki (loglar)",
       "type": "datasource",
       "pluginId": "loki",
       "pluginName": "Loki"
@@ -1628,10 +1637,10 @@
       "id": 32,
       "type": "timeseries",
       "title": "CPU (çekirdek)",
-      "description": "",
+      "description": "Sunucunun genel Prometheus'u (cAdvisor), yalnızca okunur",
       "datasource": {
         "type": "prometheus",
-        "uid": "${DS_PROM}"
+        "uid": "${DS_SUNUCU}"
       },
       "gridPos": {
         "x": 8,
@@ -1644,7 +1653,7 @@
           "refId": "A",
           "datasource": {
             "type": "prometheus",
-            "uid": "${DS_PROM}"
+            "uid": "${DS_SUNUCU}"
           },
           "editorMode": "code",
           "expr": "sum(rate(container_cpu_usage_seconds_total{name=~\"$sera_container\"}[$__rate_interval]))",
@@ -1656,7 +1665,7 @@
           "refId": "B",
           "datasource": {
             "type": "prometheus",
-            "uid": "${DS_PROM}"
+            "uid": "${DS_SUNUCU}"
           },
           "editorMode": "code",
           "expr": "sum(rate(container_cpu_usage_seconds_total{name=~\"$asterisk_container\"}[$__rate_interval]))",
@@ -1697,7 +1706,7 @@
       "description": "",
       "datasource": {
         "type": "prometheus",
-        "uid": "${DS_PROM}"
+        "uid": "${DS_SUNUCU}"
       },
       "gridPos": {
         "x": 16,
@@ -1710,7 +1719,7 @@
           "refId": "A",
           "datasource": {
             "type": "prometheus",
-            "uid": "${DS_PROM}"
+            "uid": "${DS_SUNUCU}"
           },
           "editorMode": "code",
           "expr": "sum(container_memory_working_set_bytes{name=~\"$sera_container\"})",
@@ -1722,7 +1731,7 @@
           "refId": "B",
           "datasource": {
             "type": "prometheus",
-            "uid": "${DS_PROM}"
+            "uid": "${DS_SUNUCU}"
           },
           "editorMode": "code",
           "expr": "sum(container_memory_working_set_bytes{name=~\"$asterisk_container\"})",

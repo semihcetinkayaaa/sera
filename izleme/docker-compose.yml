@@ -1,0 +1,58 @@
+# SERA'ya özel Prometheus: yalnızca SERA ve Asterisk metriklerini toplar (bilet altyapısından bağımsız).
+#
+# Coolify: "Docker Compose" kaynağı (Git deposundan), Base Directory: /izleme, compose dosyası: /docker-compose.yml
+# Ayarlar (Advanced):
+#   - Predefined network: "Connect to predefined network" (SERA, Asterisk ve Grafana ile aynı ağ)
+#   - Container naming: rolling OLMAYAN seçenek (Grafana adresi sabit kalsın)
+#   - Auto deploy: kapalı
+# Dışarıya port ya da alan adı AÇILMAZ (Prometheus'ta kimlik doğrulama yok); Grafana iç ağdan okur:
+#   http://sera-prometheus-<coolify kimliği>:9090
+
+services:
+  sera-prometheus:
+    image: prom/prometheus:v3.4.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=90d
+      - --storage.tsdb.retention.size=2GB
+      - --web.enable-lifecycle
+    configs:
+      - source: sera_prometheus_config
+        target: /etc/prometheus/prometheus.yml
+    volumes:
+      - sera-prometheus-data:/prometheus
+    restart: unless-stopped
+
+volumes:
+  sera-prometheus-data:
+
+configs:
+  sera_prometheus_config:
+    content: |
+      global:
+        scrape_interval: 15s
+        evaluation_interval: 15s
+
+      scrape_configs:
+        # SERA: görüşmeler, kararlar, maliyet, gecikme, Asterisk / SIP / Slack bağlantıları
+        # (SERA uygulamasının iç ağ takma adı: sera-ic — Coolify'da SERA → Access → Network aliases)
+        - job_name: sera
+          metrics_path: /metrics
+          static_configs:
+            - targets: ["sera-ic:8000"]
+              labels:
+                instance: sera
+
+        # Asterisk (SIP kanalı) res_prometheus: kanal / köprü sayıları, SIP kayıtları
+        # Hedef: Asterisk container'ının sabit adı (Coolify'da asterisk → Advanced → Container naming rolling değil)
+        - job_name: asterisk
+          metrics_path: /metrics
+          static_configs:
+            - targets: ["asterisk-izdug5m9kbylgb5mbuigokxs:8088"]
+              labels:
+                instance: asterisk
+
+        - job_name: prometheus
+          static_configs:
+            - targets: ["localhost:9090"]
