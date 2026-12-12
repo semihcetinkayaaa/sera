@@ -48,6 +48,19 @@ def _web(token: str) -> AsyncWebClient:
     return AsyncWebClient(token=token, **({"base_url": adres} if adres else {}))
 
 
+def slack_hatasi(e: SlackApiError) -> str:
+    """Slack API hatasını okunur hale getirir (eksik izinde hangi izin gerektiğini de söyler)."""
+    r = e.response
+    hata = r.get("error", str(e))
+    if hata == "missing_scope":
+        return f"Slack uygulamasında eksik izin: {r.get('needed') or '?'} (OAuth & Permissions'a ekleyip Reinstall to Workspace)"
+    return {
+        "invalid_auth": "Token geçersiz",
+        "not_allowed_token_type": "Token türü yanlış: Bot token xoxb-, App token xapp- ile başlamalı",
+        "not_in_channel": "SERA bu kanalda değil: kanalda /invite @SERA yazın",
+    }.get(hata, f"Slack hatası: {hata}")
+
+
 def gizli_coz(k: Kanal) -> dict[str, str]:
     try:
         return json.loads(coz(k.gizli) or "{}")
@@ -120,7 +133,7 @@ class SlackBaglantisi:
             self.durum, self.hata = "bagli", None
             logger.info("💬 Slack kanalı {} bağlandı ({} / @{})", self.ad, self.takim, self.bot_adi)
         except SlackApiError as e:
-            self.durum, self.hata = "hata", f"Slack: {e.response.get('error', e)}"
+            self.durum, self.hata = "hata", slack_hatasi(e)
             logger.error("Slack kanalı {} bağlanamadı: {}", self.ad, self.hata)
         except Exception as e:
             self.durum, self.hata = "hata", f"{type(e).__name__}: {e}"[:300]
@@ -509,12 +522,7 @@ async def baglanti_testi(k: Kanal) -> None:
         if not y.get("ok"):
             sorun = "App token (xapp-) Socket Mode bağlantısı açamadı"
     except SlackApiError as e:
-        hata = e.response.get("error", str(e))
-        sorun = {
-            "invalid_auth": "Token geçersiz",
-            "not_allowed_token_type": "Token türü yanlış: Bot token xoxb-, App token xapp- ile başlamalı",
-            "missing_scope": "Uygulamada eksik izin (scope) var; manifestteki izinlerle yeniden kurun",
-        }.get(hata, f"Slack hatası: {hata}")
+        sorun = slack_hatasi(e)
     except Exception as e:
         sorun = f"Slack'e bağlanılamadı: {type(e).__name__}: {e}"
     calisan = BAGLANTILAR.get(k.id)
