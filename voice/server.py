@@ -1149,13 +1149,18 @@ async def asterisk_ses_akisi(websocket: WebSocket, token: str = "") -> None:
     calisma["ws_baglandi"] = True
     a = await arama_getir(gid)
     cerceve = int(baslat.get("optimal_frame_size") or asterisk_sip.CERCEVE)
+    kriz_durum: dict = {}
+    calisma["kriz_durum"] = kriz_durum
     transport = FastAPIWebsocketTransport(
         websocket=websocket,
         params=FastAPIWebsocketParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
             add_wav_header=False,
-            serializer=asterisk_sip.AsteriskSerializer(),
+            # Konuşma biter bitmez kriz hattına al / telefonu kapat (analiz arka planda sürer)
+            serializer=asterisk_sip.AsteriskSerializer(
+                bitince=lambda: asterisk_sip.gorusme_bitti(gid, kriz_durum)
+            ),
             fixed_audio_packet_size=cerceve,
         ),
     )
@@ -1163,8 +1168,6 @@ async def asterisk_ses_akisi(websocket: WebSocket, token: str = "") -> None:
     await guncelle(
         gid, durum="gorusuluyor", arama_sonucu=a.arama_sonucu or "cevaplandi", gorusme_baslangic=simdi()
     )
-    kriz_durum: dict = {}
-    calisma["kriz_durum"] = kriz_durum
 
     def canli_yaz(konusan: str, metin: str, agent: str | None = None) -> None:
         satirlar = calisma["canli"]

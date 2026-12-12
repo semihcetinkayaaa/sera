@@ -570,8 +570,10 @@ async def _bos_konferansi_kapat(c: SipCagri) -> None:
 async def gorusme_bitti(gid: str, kriz_durum: dict) -> None:
     """SERA görüşmesi bitti: kriz hattına bağlanmayı kabul ettiyse konferansa al, değilse telefonu kapat."""
     c = CAGRILAR.get(gid)
-    if not c:
+    if not c or c.ek.get("bitti_islendi"):
         return
+    c.ek["bitti_islendi"] = True
+    await asyncio.sleep(0.4)  # son cümlenin Asterisk'teki tamponu çalınsın
     if c.kriz_oda and kriz_durum.get("baglan"):
         try:
             await konferansa_al(c)
@@ -629,15 +631,19 @@ def kontrol_mesaji(metin: str) -> dict[str, Any]:
 class AsteriskSerializer(FrameSerializer):
     """chan_websocket ses protokolü: ikili mesajlar ham slin ses, metin mesajları kontrol komutları."""
 
-    def __init__(self, hiz: int = SES_HIZI):
+    def __init__(self, hiz: int = SES_HIZI, bitince: Callable[[], Awaitable[None]] | None = None):
+        """bitince: konuşma bittiği anda (analizi beklemeden) çağrılır: kriz hattına al ya da telefonu kapat."""
         super().__init__(FrameSerializer.InputParams(audio_in_sample_rate=hiz, audio_out_sample_rate=hiz))
         self._kapatildi = False
+        self._bitince = bitince
 
     async def serialize(self, frame: Frame) -> str | bytes | None:
         if isinstance(frame, (EndFrame, CancelFrame)):
             if self._kapatildi:
                 return None
             self._kapatildi = True
+            if self._bitince:
+                asyncio.create_task(self._bitince())
             return "HANGUP"
         if isinstance(frame, InterruptionFrame):
             await self._reset_audio_out()
