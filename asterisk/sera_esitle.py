@@ -9,9 +9,11 @@
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 SERA = os.environ["SERA_URL"].rstrip("/")
@@ -78,6 +80,17 @@ def durum() -> dict:
     return {"surum": surum.group(1) if surum else None, "trunklar": trunklar, "kayitlar": kayitlar, "erisim": erisim}
 
 
+def medya_ip() -> str | None:
+    """Ses bağlantısının (SERA_MEDYA_URL) gittiği adresin şu anki IPv4'ü. SERA yeniden deploy edilince değişir."""
+    host = urllib.parse.urlsplit(os.getenv("SERA_MEDYA_URL", "")).hostname
+    if not host:
+        return None
+    try:
+        return socket.getaddrinfo(host, None, socket.AF_INET)[0][4][0]
+    except OSError:
+        return None
+
+
 def main() -> None:
     if "--ilk" in sys.argv:
         yapilandirmayi_al()
@@ -85,8 +98,17 @@ def main() -> None:
         return
     cli("core waitfullybooted")
     onceki_kayit: dict = {}
+    onceki_ip = medya_ip()
     while True:
         try:
+            ip = medya_ip()
+            if ip and onceki_ip and ip != onceki_ip:
+                # Asterisk adresi açılışta çözüp tutuyor: SERA yeni IP aldıysa ses bağlantısını yenile
+                log(f"SERA'nın iç adresi değişti ({onceki_ip} → {ip}); ses bağlantısı ayarı yeniden yükleniyor")
+                cli("module reload res_websocket_client.so")
+                cli("module reload chan_websocket.so")
+            if ip:
+                onceki_ip = ip
             if yapilandirmayi_al():
                 log("Operatör ayarları değişti; pjsip yeniden yükleniyor")
                 cli("module reload res_pjsip.so")
