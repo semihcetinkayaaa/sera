@@ -22,6 +22,7 @@ Operatör (SIP trunk) ⇄ Asterisk (bu klasör) ⇄ SERA
 | `ASTERISK_ARI_SIFRE` | **SERA ve Asterisk** (aynı) | Rastgele şifre (aynı komutla). `;`, `#`, boşluk içermesin |
 | `SERA_URL` | Asterisk | SERA'nın adresi, ör. `https://sera.semihcetinkaya.tech` |
 | `GENEL_IP` | Asterisk | Sunucunun internetten görünen IP'si (operatör sesi buraya gönderir) |
+| `SERA_MEDYA_URL` | Asterisk (önerilen) | Ses bağlantısı için SERA'nın **iç ağ** adresi: `ws://<SERA iç adı>:8000/asterisk/ses`. Boşsa `SERA_URL` (wss, internet + Cloudflare üzerinden) kullanılır |
 | `ASTERISK_ARI_URL` | SERA | Asterisk'in iç ağ adresi: `http://<asterisk container adı>:8088` (aşağıya bakın) |
 
 ## Coolify ayarları (Asterisk kaynağı)

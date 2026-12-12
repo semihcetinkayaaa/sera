@@ -452,6 +452,7 @@ async def _acildi(c: SipCagri) -> None:
     """Karşı taraf açtı: ses köprüsü + SERA'ya WebSocket ses kanalı (ya da doğrudan konferans)."""
     c.cevap = time.monotonic()
     logger.info("📞 SIP araması açıldı {}", c.gid[:8])
+    await GERI.guncelle(c.gid, arama_sonucu="cevaplandi")
     if c.dogrudan and c.kriz_oda:
         await ARI.sessiz("POST", f"/channels/{c.tid}/play", media="sound:beep")
         await konferansa_al(c)

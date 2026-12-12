@@ -12,6 +12,8 @@ services:
       - SERA_ASTERISK_TOKEN=${SERA_ASTERISK_TOKEN}
       - ASTERISK_ARI_SIFRE=${ASTERISK_ARI_SIFRE}
       - GENEL_IP=${GENEL_IP}
+      # Ses bağlantısı (Asterisk → SERA). Boş: SERA_URL üzerinden (wss). Önerilen: iç ağ, ör. ws://<SERA iç adı>:8000/asterisk/ses
+      - SERA_MEDYA_URL=${SERA_MEDYA_URL:-}
     ports:
       - "5060:5060/udp"
       - "5060:5060/tcp"
