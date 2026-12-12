@@ -34,6 +34,11 @@ Operatör (SIP trunk) ⇄ Asterisk (bu klasör) ⇄ SERA
 - **Auto deploy:** kapalı (aynı depoya her push'ta Asterisk yeniden başlamasın, süren görüşmeler kesilmesin)
 - Container adını deploy logundaki `Container … Started` satırından alın; SERA'nın terminalinde
   `getent hosts <ad>` bir IP döndürmeli.
+- **SERA tarafı:** SERA uygulamasına Access → Edit Networking → Network aliases: `sera-ic` verin ve Asterisk'te
+  `SERA_MEDYA_URL=ws://sera-ic:8000/asterisk/ses` kullanın. Ses internete (Cloudflare'e) çıkmaz; genel adres
+  üzerinden (wss) bağlantı Cloudflare'de takılıyordu.
+- Container'da ad çözümlemede IPv4 önceliklidir (`/etc/gai.conf`): Coolify ağı IPv6 adres de verir ve
+  chan_websocket IPv6 adrese bağlanamıyordu (`Client start error`).
 
 ## Portlar
 
