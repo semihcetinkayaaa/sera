@@ -537,6 +537,12 @@ async def baglanti_testi(k: Kanal) -> None:
         # Slack'te izinler düzeltilip uygulama yeniden kurulduysa token aynı kalır: bağlantıyı yeniden dene
         await calisan.durdur()
         await calisan.baslat()
+    elif calisan and calisan.durum == "bagli" and not sorun:
+        # Kanal adları / e-postalar yeniden çözülür (Slack'te izin ya da kanal sonradan değiştiyse)
+        try:
+            await calisan._izinleri_coz()
+        except SlackApiError as e:
+            sorun = slack_hatasi(e)
     if calisan:
         bilgi["baglanti"] = calisan.durum
         if not sorun and calisan.durum == "hata":
