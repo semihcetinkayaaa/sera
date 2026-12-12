@@ -487,6 +487,7 @@ async def _ses_bekle(c: SipCagri) -> None:
             SES_BAGLANMA_SN,
         )
         await GERI.guncelle(c.gid, hata="Asterisk'ten SERA'ya ses bağlantısı kurulamadı")
+        c.bitti = True
         await ARI.sessiz("DELETE", f"/channels/{c.tid}")
 
 
@@ -503,8 +504,19 @@ async def _trunk_kapandi(c: SipCagri, sebep: int, sebep_metni: str) -> None:
         )
         await GERI.sonuclandir(c.gid)
         return
+    sure = math.ceil(time.monotonic() - c.cevap)
+    logger.info(
+        "☎️  SIP araması {} kapandı: {} sn, {} ({} {})",
+        c.gid[:8],
+        sure,
+        "SERA kapattı"
+        if c.bitti
+        else ("kriz hattında" if c.konferansta else "karşı taraf / operatör kapattı"),
+        sebep,
+        sebep_metni,
+    )
     if not c.bitti:  # karşı taraf kapattı (SERA kapatmadı)
-        await GERI.guncelle(c.gid, twilio_sure_sn=math.ceil(time.monotonic() - c.cevap))
+        await GERI.guncelle(c.gid, twilio_sure_sn=sure)
     if c.konferansta:
         await GERI.guncelle(c.gid, katilim="ayrildi")
         await GERI.kriz_olay(c.gid, "ayrildi")
@@ -526,19 +538,33 @@ async def konferansa_al(c: SipCagri) -> None:
     await ARI.sessiz("POST", f"/bridges/{c.bid}/removeChannel", channel=c.tid)
     await ARI.istek("POST", f"/bridges/{kopru}/addChannel", channel=c.tid)
     c.konferansta = True
+    await _konferans_sessizligi(kopru)
     await GERI.guncelle(c.gid, katilim="katildi", konferans_sid=kopru)
     await GERI.kriz_olay(c.gid, "katildi")
     logger.info("🆘 SIP: {} kriz hattına ({}) bağlandı", c.gid[:8], kopru)
 
 
-async def _bos_konferansi_kapat(c: SipCagri) -> None:
-    kopru = konferans_kopru(c.kriz_oda or "")
+SESSIZLIK_SINIFI = "sera-sessiz"  # Asterisk musiconhold.conf: duyulmayan sessizlik
+
+
+async def _konferans_sessizligi(kopru: str, giden: str | None = None) -> None:
+    """Kriz hattında tek kişi kalınca köprüye sessizlik akışı çalınır: hatta ses (RTP) gitmezse operatör
+    hattı ölü sayıp kapatabiliyor. İki ve daha fazla kişide durdurulur. Boş köprü kapatılır."""
     try:
         k = await ARI.istek("GET", f"/bridges/{kopru}")
-        if not [x for x in (k or {}).get("channels", []) if x != c.tid]:
-            await ARI.sessiz("DELETE", f"/bridges/{kopru}")
     except Exception:
-        pass
+        return
+    kalan = [x for x in (k or {}).get("channels", []) if x != giden]
+    if not kalan:
+        await ARI.sessiz("DELETE", f"/bridges/{kopru}")
+    elif len(kalan) == 1:
+        await ARI.sessiz("POST", f"/bridges/{kopru}/moh", mohClass=SESSIZLIK_SINIFI)
+    else:
+        await ARI.sessiz("DELETE", f"/bridges/{kopru}/moh")
+
+
+async def _bos_konferansi_kapat(c: SipCagri) -> None:
+    await _konferans_sessizligi(konferans_kopru(c.kriz_oda or ""), giden=c.tid)
 
 
 async def gorusme_bitti(gid: str, kriz_durum: dict) -> None:

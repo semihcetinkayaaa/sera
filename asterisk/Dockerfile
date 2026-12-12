@@ -34,6 +34,8 @@ RUN useradd --system --home /var/lib/asterisk --shell /usr/sbin/nologin asterisk
 RUN echo 'precedence ::ffff:0:0/96  100' >> /etc/gai.conf
 
 COPY sabit/ /etc/asterisk/
+# Kriz hattı sessizlik akışı (musiconhold.conf: sera-sessiz) için ses dosyaları
+RUN ls /var/lib/asterisk/sounds/en/silence/ | head -3 || echo "UYARI: sessizlik ses dosyaları yok"
 COPY sablon/ /etc/asterisk-sablon/
 COPY giris.sh /usr/local/bin/giris.sh
 COPY sera_esitle.py /usr/local/bin/sera_esitle.py
