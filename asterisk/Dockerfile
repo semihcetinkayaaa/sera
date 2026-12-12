@@ -30,6 +30,9 @@ RUN useradd --system --home /var/lib/asterisk --shell /usr/sbin/nologin asterisk
  && mkdir -p /etc/asterisk /etc/asterisk-sablon /var/run/asterisk /var/log/asterisk /var/spool/asterisk /var/lib/asterisk \
  && chown -R asterisk:asterisk /etc/asterisk /var/run/asterisk /var/log/asterisk /var/spool/asterisk /var/lib/asterisk
 
+# Coolify ağı IPv6 + IPv4: Asterisk'in WebSocket istemcisi IPv6'da bağlanamıyor; ad çözümlemede IPv4 öncelikli
+RUN echo 'precedence ::ffff:0:0/96  100' >> /etc/gai.conf
+
 COPY sabit/ /etc/asterisk/
 COPY sablon/ /etc/asterisk-sablon/
 COPY giris.sh /usr/local/bin/giris.sh
