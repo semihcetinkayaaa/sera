@@ -58,7 +58,7 @@ def durum(baslik, expr, grid, *, aciklama="", legend=""):
     return panel("stat", baslik, [hedef(expr, legend, instant=True)], grid, aciklama=aciklama,
                  alan={"mappings": [{"type": "value", "options": {
                      "1": {"text": "Bağlı", "color": "green"}, "0": {"text": "Yok", "color": "red"}}}],
-                     "color": {"mode": "thresholds"},
+                     "color": {"mode": "thresholds"}, "noValue": "Tanımlı değil",
                      "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": None},
                                                                   {"color": "green", "value": 1}]}},
                  secenekler={"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background",
@@ -117,10 +117,10 @@ y = 0
 p.append(satir("Genel bakış", y)); y += 1
 p += [
     stat("Şu an süren görüşme", "sum(sera_aktif_gorusme)", (0, y, 4, 4), renk="purple"),
-    stat("Görüşme (aralık)", f"sum({ar('sera_gorusme_total', 'kanal_turu!=\"slack\"')})", (4, y, 4, 4)),
+    stat("Görüşme (aralık)", f"sum({ar('sera_gorusme_total', 'kanal_turu!=\"slack\"')}) or vector(0)", (4, y, 4, 4)),
     stat("Üstlenilen", f"sum({ar('sera_gorusme_total', 'karar=\"ustlendi\"')}) or vector(0)", (8, y, 4, 4), renk="green"),
     stat("Ulaşılamayan", f"sum({ar('sera_gorusme_total', 'karar=\"ulasilamadi\"')}) or vector(0)", (12, y, 4, 4), renk="orange"),
-    stat("Maliyet (aralık)", "sum(increase(sera_maliyet_usd_total[$__range]))", (16, y, 4, 4), birim="currencyUSD", ondalik=3, renk="yellow"),
+    stat("Maliyet (aralık)", "sum(increase(sera_maliyet_usd_total[$__range])) or vector(0)", (16, y, 4, 4), birim="currencyUSD", ondalik=3, renk="yellow"),
     stat("Cevap gecikmesi p95", "histogram_quantile(0.95, sum by (le) (rate(sera_cevap_gecikmesi_saniye_bucket[$__range])))",
          (20, y, 4, 4), birim="s", ondalik=2, aciklama="Kişi sustuktan SERA konuşmaya başlayana kadar (telefon ve tarayıcı)",
          esik=[{"color": "green", "value": None}, {"color": "orange", "value": 2}, {"color": "red", "value": 3.5}]),
@@ -132,7 +132,8 @@ p += [
     durum("SERA", 'max(up{job="sera"})', (0, y, 4, 4), aciklama="Prometheus SERA'nın /metrics ucuna ulaşabiliyor mu"),
     durum("Asterisk (ARI)", "max(sera_asterisk_bagli)", (4, y, 4, 4), aciklama="SERA Asterisk'e bağlı mı (SIP kanalı için)"),
     durum("Asterisk metrikleri", 'max(up{job="asterisk"})', (8, y, 4, 4)),
-    durum("SIP kaydı", "sera_sip_kayit", (12, y, 4, 4), legend="{{trunk}}", aciklama="Kayıtlı (REGISTER) SIP trunk'lar; kayıtsız (IP tabanlı/Twilio) trunk'lar burada görünmez"),
+    durum("SIP trunk", "max by (trunk) (sera_sip_kayit) or max by (trunk) (sera_sip_erisim)", (12, y, 4, 4), legend="{{trunk}}",
+          aciklama="Kayıtlı trunk'larda operatöre kayıt; kayıtsız (IP tabanlı / Twilio) trunk'larda operatör sunucusuna erişim"),
     durum("Slack", "sera_slack_bagli", (16, y, 4, 4), legend="{{kanal}}"),
     stat("Eşitleyici son rapor", "max(sera_esitleyici_rapor_yasi_saniye)", (20, y, 4, 4), birim="s",
          aciklama="Asterisk eşitleyicisi 15 sn'de bir rapor verir; 90 sn üstü sorun",

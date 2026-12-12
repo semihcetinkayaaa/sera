@@ -174,7 +174,7 @@
             "uid": "${DS_PROM}"
           },
           "editorMode": "code",
-          "expr": "sum(increase(sera_gorusme_total{kaynak!=\"test\", kanal_turu!=\"slack\"}[$__range]))",
+          "expr": "sum(increase(sera_gorusme_total{kaynak!=\"test\", kanal_turu!=\"slack\"}[$__range])) or vector(0)",
           "legendFormat": "",
           "instant": true,
           "range": false
@@ -327,7 +327,7 @@
             "uid": "${DS_PROM}"
           },
           "editorMode": "code",
-          "expr": "sum(increase(sera_maliyet_usd_total[$__range]))",
+          "expr": "sum(increase(sera_maliyet_usd_total[$__range])) or vector(0)",
           "legendFormat": "",
           "instant": true,
           "range": false
@@ -484,6 +484,7 @@
           "color": {
             "mode": "thresholds"
           },
+          "noValue": "Tanımlı değil",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -560,6 +561,7 @@
           "color": {
             "mode": "thresholds"
           },
+          "noValue": "Tanımlı değil",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -636,6 +638,7 @@
           "color": {
             "mode": "thresholds"
           },
+          "noValue": "Tanımlı değil",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -666,8 +669,8 @@
     {
       "id": 12,
       "type": "stat",
-      "title": "SIP kaydı",
-      "description": "Kayıtlı (REGISTER) SIP trunk'lar; kayıtsız (IP tabanlı/Twilio) trunk'lar burada görünmez",
+      "title": "SIP trunk",
+      "description": "Kayıtlı trunk'larda operatöre kayıt; kayıtsız (IP tabanlı / Twilio) trunk'larda operatör sunucusuna erişim",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROM}"
@@ -686,7 +689,7 @@
             "uid": "${DS_PROM}"
           },
           "editorMode": "code",
-          "expr": "sera_sip_kayit",
+          "expr": "max by (trunk) (sera_sip_kayit) or max by (trunk) (sera_sip_erisim)",
           "legendFormat": "{{trunk}}",
           "instant": true,
           "range": false
@@ -712,6 +715,7 @@
           "color": {
             "mode": "thresholds"
           },
+          "noValue": "Tanımlı değil",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -788,6 +792,7 @@
           "color": {
             "mode": "thresholds"
           },
+          "noValue": "Tanımlı değil",
           "thresholds": {
             "mode": "absolute",
             "steps": [
