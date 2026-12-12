@@ -210,6 +210,7 @@ class SlackBaglantisi:
             kanal, ts, metin = e.get("channel", ""), e.get("ts", ""), e.get("text") or ""
             thread = e.get("thread_ts") or ts
             dm = e.get("channel_type") == "im"
+            logger.info("💬 Slack olayı ({}): {} kanal={} kişi={}", self.ad, tur, kanal, e.get("user"))
             etiket = f"<@{self._bot_id}>"
             if tur == "message" and not dm:
                 # Kanal mesajı: yalnızca SERA'nın içinde olduğu thread'deki devam mesajları (etiketliler app_mention'la gelir)
@@ -222,6 +223,12 @@ class SlackBaglantisi:
             elif tur not in ("app_mention", "message"):
                 return
             if not self.izinli_mi(e["user"], kanal, dm):
+                logger.info(
+                    "💬 Slack: izin yok (kanal {} tanımlı mı: {}, kişi tanımlı mı: {})",
+                    kanal,
+                    kanal in self._kanallar,
+                    e["user"] in self._kisiler,
+                )
                 if tur == "app_mention" or dm:
                     await self._yaz(
                         kanal,
