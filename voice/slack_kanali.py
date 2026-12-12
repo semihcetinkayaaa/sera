@@ -526,6 +526,10 @@ async def baglanti_testi(k: Kanal) -> None:
     except Exception as e:
         sorun = f"Slack'e bağlanılamadı: {type(e).__name__}: {e}"
     calisan = BAGLANTILAR.get(k.id)
+    if calisan and calisan.durum == "hata" and not sorun:
+        # Slack'te izinler düzeltilip uygulama yeniden kurulduysa token aynı kalır: bağlantıyı yeniden dene
+        await calisan.durdur()
+        await calisan.baslat()
     if calisan:
         bilgi["baglanti"] = calisan.durum
         if not sorun and calisan.durum == "hata":
