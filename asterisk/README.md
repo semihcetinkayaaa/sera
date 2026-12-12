@@ -22,7 +22,17 @@ Operatör (SIP trunk) ⇄ Asterisk (bu klasör) ⇄ SERA
 | `ASTERISK_ARI_SIFRE` | **SERA ve Asterisk** (aynı) | Rastgele şifre (aynı komutla). `;`, `#`, boşluk içermesin |
 | `SERA_URL` | Asterisk | SERA'nın adresi, ör. `https://sera.semihcetinkaya.tech` |
 | `GENEL_IP` | Asterisk | Sunucunun internetten görünen IP'si (operatör sesi buraya gönderir) |
-| `ASTERISK_ARI_URL` | SERA | Asterisk'in iç ağ adresi, ör. `http://sera-asterisk:8088` |
+| `ASTERISK_ARI_URL` | SERA | Asterisk'in iç ağ adresi: `http://<asterisk container adı>:8088` (aşağıya bakın) |
+
+## Coolify ayarları (Asterisk kaynağı)
+
+- Kaynak türü: **Docker Compose**, Base Directory `/asterisk`, compose dosyası `/docker-compose.yml`
+- **Advanced → Predefined network:** "Connect to predefined network" (SERA ile aynı ağ)
+- **Advanced → Container naming:** "rolling updates" olmayan seçenek. Böylece container adı her deploy'da aynı
+  kalır (ör. `asterisk-<uuid>`) ve deploy sırasında iki Asterisk aynı anda 5060 portunu almaya çalışmaz.
+- **Auto deploy:** kapalı (aynı depoya her push'ta Asterisk yeniden başlamasın, süren görüşmeler kesilmesin)
+- Container adını deploy logundaki `Container … Started` satırından alın; SERA'nın terminalinde
+  `getent hosts <ad>` bir IP döndürmeli.
 
 ## Portlar
 
