@@ -52,6 +52,8 @@ UYGULAMA = "sera"  # ARI (Stasis) uygulama adı
 MEDYA_BAGLANTISI = "sera-medya"  # Asterisk'teki websocket_client.conf bölümü
 SES_HIZI = 8000  # operatör G.711 (8 kHz) konuşur; Asterisk sesi slin (8 kHz) olarak verir
 CERCEVE = 320  # 20 ms, 8 kHz, 16 bit
+KAPATMA_PAYI_SN = 0.5  # son ses çalındıktan sonra hat kapanmadan önce ek pay (ağ ve operatör gecikmesi)
+KAPATMA_EN_COK_SN = 20.0  # kapatma en fazla bu kadar geciktirilir
 _KANAL_KIMLIGI = re.compile(r"^sera-(?P<gid>[0-9a-f-]{36})-(?P<rol>[tm])$")
 
 
@@ -636,20 +638,37 @@ class AsteriskSerializer(FrameSerializer):
         super().__init__(FrameSerializer.InputParams(audio_in_sample_rate=hiz, audio_out_sample_rate=hiz))
         self._kapatildi = False
         self._bitince = bitince
+        self._hiz = hiz
+        # Asterisk gönderilen sesi kendi kuyruğunda gerçek zamanlı çalar; HANGUP gelince kuyrukta
+        # kalan ses çalınmadan atılır. Kuyruğun ne zaman boşalacağını tahmin edip kapatmayı geciktiririz.
+        self._calma_bitisi = 0.0
+
+    def kalan_ses_sn(self) -> float:
+        """Asterisk'in kuyruğunda henüz çalınmamış sesin tahmini süresi (saniye)."""
+        return max(0.0, self._calma_bitisi - time.monotonic())
 
     async def serialize(self, frame: Frame) -> str | bytes | None:
         if isinstance(frame, (EndFrame, CancelFrame)):
             if self._kapatildi:
                 return None
             self._kapatildi = True
+            if isinstance(frame, EndFrame):
+                # Son cümle (veda) Asterisk'te çalınıp bitsin; yoksa kişi hiçbir şey duymadan hat kapanır
+                bekle = min(self.kalan_ses_sn() + KAPATMA_PAYI_SN, KAPATMA_EN_COK_SN)
+                logger.info("SIP: kapatmadan önce {:.1f} sn ses çalınması bekleniyor", bekle)
+                await asyncio.sleep(bekle)
             if self._bitince:
                 asyncio.create_task(self._bitince())
             return "HANGUP"
         if isinstance(frame, InterruptionFrame):
             await self._reset_audio_out()
+            self._calma_bitisi = 0.0  # FLUSH_MEDIA kuyruğu boşaltır
             return "FLUSH_MEDIA"
         if isinstance(frame, AudioRawFrame):
             veri = await self._resample_audio_out(frame)
+            if veri:
+                sure = len(veri) / (self._hiz * 2)  # slin: örnek başına 2 bayt
+                self._calma_bitisi = max(self._calma_bitisi, time.monotonic()) + sure
             return veri or None
         return None
 
@@ -660,7 +679,12 @@ class AsteriskSerializer(FrameSerializer):
                 return None
             return InputAudioRawFrame(audio=ses, num_channels=1, sample_rate=self._sample_rate)
         olay = kontrol_mesaji(data)
-        if olay.get("event") == "DTMF_END" and olay.get("digit"):
+        ad = olay.get("event")
+        if ad == "ERROR":
+            logger.warning("Asterisk ses hatası: {}", str(data)[:300])
+        elif ad in ("MEDIA_XOFF", "MEDIA_XON"):
+            logger.info("Asterisk ses kuyruğu: {} (kalan tahmini {:.1f} sn)", ad, self.kalan_ses_sn())
+        if ad == "DTMF_END" and olay.get("digit"):
             try:
                 return InputDTMFFrame(KeypadEntry(str(olay["digit"])))
             except ValueError:
