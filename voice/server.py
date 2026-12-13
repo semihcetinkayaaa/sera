@@ -63,6 +63,7 @@ metrikler.AKTIF_GORUSME = CANLI.__len__
 
 E164 = re.compile(r"^\+[1-9]\d{7,14}$")
 SON_DURUMLAR = {"completed", "busy", "no-answer", "failed", "canceled"}
+AMD_KONUSMA_ESIGI_MS = 4000  # Twilio: açılış konuşması bundan uzunsa telesekreter sayılır (varsayılan 2400)
 TWILIO_SONUC = {
     "completed": "cevaplandi",
     "busy": "mesgul",
@@ -485,6 +486,8 @@ async def twilio_aramasi(gid: str, telefon: str, twiml: VoiceResponse, kanal: ka
             "async_amd": "true",
             "async_amd_status_callback": f"{genel_adres()}/twilio/amd/{gid}",
             "async_amd_status_callback_method": "POST",
+            # Varsayılan 2400 ms: "Alo, efendim, buyurun…" gibi uzun açılışlar telesekreter sanılıyordu
+            "machine_detection_speech_threshold": AMD_KONUSMA_ESIGI_MS,
         }
     try:
         cagri = await asyncio.to_thread(kanal.istemci().calls.create, **secenekler)
@@ -1026,6 +1029,17 @@ async def twilio_durum(gid: str, form: dict[str, str] = Depends(twilio_imzasi)) 
     return Response(status_code=204)
 
 
+def karsilikli_konusma(satirlar: list[dict]) -> bool:
+    """Canlı dökümde kişi konuşmuş ve SERA ona (sonrasında) cevap vermiş mi?"""
+    kisi_konustu = False
+    for s in satirlar:
+        if s.get("konusan") != "SERA":
+            kisi_konustu = True
+        elif kisi_konustu:
+            return True
+    return False
+
+
 @app.post("/twilio/amd/{gid}")
 async def twilio_amd(gid: str, form: dict[str, str] = Depends(twilio_imzasi)) -> Response:
     a = await arama_getir(gid)
@@ -1034,7 +1048,14 @@ async def twilio_amd(gid: str, form: dict[str, str] = Depends(twilio_imzasi)) ->
     kim = form.get("AnsweredBy", "unknown")
     logger.info("Telesekreter algılama {}: {}", gid[:8], kim)
     alanlar: dict[str, Any] = {"cevaplayan": kim[:32]}
-    if kim.startswith("machine") or kim == "fax":
+    makine = kim.startswith("machine") or kim == "fax"
+    if makine and karsilikli_konusma((CANLI.get(gid) or {}).get("canli") or []):
+        # Twilio uzun bir "Alo, efendim, ne oldu?" açılışını telesekreter sanabiliyor. Kişi konuşmuş ve SERA
+        # ona cevap vermişse bu gerçek bir görüşmedir: kapatılmaz (telesekreterse analiz yine üstlenilmedi der).
+        logger.info("Telesekreter kararı yok sayıldı {}: karşılıklı konuşma sürüyor", gid[:8])
+        alanlar["cevaplayan"] = f"{kim[:20]}-yoksayildi"
+        makine = False
+    if makine:
         alanlar["arama_sonucu"] = "telesekreter"
         try:
             async with OturumYapici() as s:
