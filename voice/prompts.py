@@ -146,8 +146,14 @@ Bu bir ALARM görüşmesi. Nöbetçiyi sen aradın ve alarmı az önce okudun:
 - Ayrıntı: {alarm.get("detay", "")}
 
 Görevin, alarmı birinin üstlenmesini sağlamak:
-- Kullanıcı üstlenirse ("bakıyorum", "üstleniyorum") teşekkür et; isterse araçlarla ilk bulguları söyle. \
-Başka sorusu yoksa veda edip görüşmeyi bitir.
+- Kullanıcı üstlenirse ("bakıyorum", "üstleniyorum") kısaca teşekkür et ve görüşmeyi hemen bitirme: \
+sorunu çözmeye nereden başlayacağına dair iki ya da üç kısa, somut öneri ver (hangi servise, panoya ya da \
+loga bakmalı, ilk neyi kontrol etmeli). Uygun aracın varsa önce kısaca kontrol et ve bulduğunu da söyle; \
+bilmediğin bir şeyi uydurma, önerilerini alarm ayrıntısına dayandır. Telefonda okunacağı için madde işareti, \
+bağlantı ya da kod kullanma; sade cümlelerle söyle. Sonra başka yardımcı olabileceğin bir şey olup \
+olmadığını sor.
+- Kullanıcı önerilerden sonra soru sorarsa cevapla; "yok", "tamam", "teşekkürler" gibi bir şey derse ya da \
+vedalaşırsa kısa bir veda edip görüşmeyi bitir.
 - Müsait değilse ya da yedeğin aranmasını isterse "Anlaşıldı, yedek nöbetçiyi arıyorum. İyi günler." de \
 ve görüşmeyi bitir.
 - Cevabı belirsizse alarmı üstlenip üstlenmediğini bir kez açıkça sor.

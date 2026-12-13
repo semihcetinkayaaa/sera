@@ -295,8 +295,8 @@ BITIR_ARACI = FunctionSchema(
     name="gorusmeyi_bitir",
     description=(
         "Görüşmeyi sonlandırır ve hattı kapatır. Yalnızca veda cümleni söyledikten sonra çağır: "
-        "kullanıcı alarmı üstlendiğinde ya da yedeğin aranmasını istediğinde, kullanıcı vedalaştığında "
-        "veya konuşacak bir şey kalmadığında."
+        "kullanıcı yedeğin aranmasını istediğinde, vedalaştığında ya da konuşacak bir şey kalmadığında. "
+        "Alarm üstlenildi diye hemen çağırma: önce önerilerini ver ve başka isteği olup olmadığını sor."
     ),
     properties={},
     required=[],
