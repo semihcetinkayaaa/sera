@@ -62,6 +62,7 @@ from pipecat.services.mcp_service import MCPClient
 from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.turns.user_start import MinWordsUserTurnStartStrategy
+from pipecat.turns.empty_user_turn import EmptyUserTurnConfig
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
@@ -118,6 +119,21 @@ def ses_sec(ses: str) -> str:
         logger.warning("Gemini sesi seçili ama GEMINI_API_KEY ayarlı değil: Azure {} kullanılıyor", YEDEK_SES)
         return YEDEK_SES
     return ses
+
+
+BOS_KESINTI_TALIMATI = (
+    "Konuşman bir sesle kesildi ama kullanıcı bir kelime söylemedi; büyük ihtimalle hat gürültüsü ya da yankı. "
+    "Özür dileme, duyamadığını söyleme, tekrar etmesini isteme. Yarım kalan cevabına kaldığın yerden kısaca devam et."
+)
+
+
+def soz_kesme_kelime(telefon: bool) -> int:
+    """SERA'nın sözünü kesmek için gereken en az kelime. SOZ_KESME_KELIME boşsa telefonda 1, tarayıcıda 0."""
+    deger = ayar("SOZ_KESME_KELIME")
+    try:
+        return max(0, int(deger)) if deger else (1 if telefon else 0)
+    except ValueError:
+        return 1 if telefon else 0
 
 
 def stt_sec(agent: dict) -> str:
@@ -603,18 +619,17 @@ async def run_bot(
         context,
         user_params=LLMUserAggregatorParams(
             vad_analyzer=None if metin_modu else SileroVADAnalyzer(),
-            # İsteğe bağlı (SOZ_KESME_KELIME > 0): SERA konuşurken sözünü kesmek için en az bu kadar kelime
-            # gerekir. Dikkat: daha az kelimeli sözler ("evet") yok sayılır. Varsayılan kapalı; açılış
-            # cümlesi zaten kesilemez (aşağıda selamla()).
+            # SERA konuşurken sözünü kesmek için en az bu kadar tanınmış kelime gerekir (SOZ_KESME_KELIME).
+            # Telefonda varsayılan 1: gürültü, nefes, hoparlör yankısı kelimeye dönüşmediği için SERA'yı kesmez
+            # (yalnızca ses algılama bunları konuşma sanıp SERA'yı susturuyordu). Tarayıcıda varsayılan 0 (kapalı).
+            # Açılış cümlesi zaten kesilemez (aşağıda selamla()).
             **(
-                {
-                    "user_turn_strategies": UserTurnStrategies(
-                        start=[MinWordsUserTurnStartStrategy(min_words=int(ayar("SOZ_KESME_KELIME")))]
-                    )
-                }
-                if int(ayar("SOZ_KESME_KELIME", "0") or 0) > 0
+                {"user_turn_strategies": UserTurnStrategies(start=[MinWordsUserTurnStartStrategy(min_words=soz_kesme)])}
+                if (soz_kesme := soz_kesme_kelime(telefon)) > 0
                 else {}
             ),
+            # Kesinti olup kelime çıkmadıysa (gürültü) özür dileyip tekrar sordurmasın: kaldığı yerden sürsün
+            empty_user_turn=EmptyUserTurnConfig(interrupted_prompt=BOS_KESINTI_TALIMATI),
             # Sıra kullanıcıdayken bu kadar saniye sessiz kalırsa on_user_turn_idle tetiklenir
             user_idle_timeout=0 if metin_modu else float(ayar("SESSIZLIK_SN", "12")),
         ),
