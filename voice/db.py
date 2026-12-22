@@ -82,6 +82,7 @@ class Agent(Taban):
     model: Mapped[str] = mapped_column(String(60), default="claude-haiku-5-5")
     ses: Mapped[str] = mapped_column(String(80), default="tr-TR-EmelNeural")
     hiz: Mapped[str | None] = mapped_column(String(10), default=None)  # ör. "1.05"
+    stt: Mapped[str] = mapped_column(String(20), default="deepgram", server_default="deepgram")  # konuşma tanıma
     mcp_ops: Mapped[bool] = mapped_column(Boolean, default=True)
     mcp_purpleline: Mapped[bool] = mapped_column(Boolean, default=True)
     araclar: Mapped[list[Any] | None] = mapped_column(default=None)  # izinli araç adları; None = hepsi

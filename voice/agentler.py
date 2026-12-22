@@ -71,6 +71,16 @@ SESLER = [
     {"id": "en-US-Andrew:DragonHDLatestNeural", "ad": "Andrew HD (erkek, duyguya göre ton)"},
     {"id": "de-DE-Florian:DragonHDLatestNeural", "ad": "Florian HD (erkek, duyguya göre ton)"},
 ]
+# Konuşma tanıma (ses → yazı). Azure MAI önizlemededir; dil her zaman tr-TR sabitlenir.
+STT_SECENEKLERI = [
+    {"id": "deepgram", "ad": "Deepgram Nova-3 (önerilen, varsayılan)"},
+    {
+        "id": "azure_mai",
+        "ad": "Azure MAI-Transcribe (önizleme)",
+        "aciklama": "İngilizce terimleri (backend, deploy, Cloudflare) daha iyi tanır; AZURE_STT_KEY gerekir",
+    },
+]
+_STT_IDLERI = {s["id"] for s in STT_SECENEKLERI}
 _MODEL_IDLERI = {m["id"] for m in MODELLER}
 _SES_IDLERI = {s["id"] for s in SESLER}
 
@@ -84,6 +94,7 @@ ALANLAR = (
     "model",
     "ses",
     "hiz",
+    "stt",
     "mcp_ops",
     "mcp_purpleline",
     "araclar",
@@ -114,6 +125,7 @@ def kod_varsayilani() -> dict[str, Any]:
         "model": os.getenv("ANTHROPIC_MODEL") or "claude-haiku-5-5",
         "ses": os.getenv("AZURE_SPEECH_VOICE") or "tr-TR-EmelNeural",
         "hiz": os.getenv("AZURE_SPEECH_HIZ") or None,
+        "stt": "deepgram",
         "mcp_ops": True,
         "mcp_purpleline": True,
         "araclar": None,
@@ -174,6 +186,7 @@ class AgentGirdi(BaseModel):
     model: str = "claude-haiku-5-5"
     ses: str = "tr-TR-EmelNeural"
     hiz: str | None = Field(default=None, max_length=10)
+    stt: str = "deepgram"
     mcp_ops: bool = True
     mcp_purpleline: bool = True
     araclar: list[str] | None = Field(default=None, max_length=100)
@@ -226,6 +239,13 @@ class AgentGirdi(BaseModel):
     def _ses(cls, v: str) -> str:
         if v not in _SES_IDLERI:
             raise ValueError("Bilinmeyen ses")
+        return v
+
+    @field_validator("stt")
+    @classmethod
+    def _stt(cls, v: str) -> str:
+        if v not in _STT_IDLERI:
+            raise ValueError("Bilinmeyen konuşma tanıma servisi")
         return v
 
     @field_validator("hiz", mode="before")
@@ -294,6 +314,7 @@ async def secenekler(k: Kimlik = Depends(kimlik)) -> dict[str, Any]:
     return {
         "modeller": MODELLER,
         "sesler": SESLER,
+        "stt_secenekleri": STT_SECENEKLERI,
         "eforlar": EFORLAR,
         "sistem_kurallari": SISTEM_KURALLARI,
         "guard_turleri": GUARD_TURLERI,

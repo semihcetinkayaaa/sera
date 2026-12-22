@@ -34,6 +34,11 @@ def deepgram_dakika_fiyati() -> float:
     return _fiyat("FIYAT_DEEPGRAM_DK", 0.0077)
 
 
+def azure_mai_dakika_fiyati() -> float:
+    # MAI-Transcribe-2-Streaming önizleme fiyatı: saati 0,54 USD (2026 sonuna kadar)
+    return _fiyat("FIYAT_AZURE_MAI_DK", 0.009)
+
+
 def azure_tts_fiyati() -> float:
     # Neural sesler, 1 milyon karakter başına (Standard S0)
     return _fiyat("FIYAT_AZURE_TTS_1M", 16.0)
@@ -59,6 +64,7 @@ class KullanimSayaci(BaseObserver):
         )
         self.stt_saniye = 0.0
         self.tts_karakter = 0
+        self.stt_turu: str | None = "deepgram"  # deepgram | azure_mai | None (yazılı görüşme)
 
     async def on_push_frame(self, data: FramePushed):
         frame = data.frame
@@ -96,8 +102,11 @@ def kullanim_ve_maliyet(
         kalemler["seslendirme (Azure)"] = sayac.tts_karakter * azure_tts_fiyati() / 1_000_000
         kullanim["stt_ses_saniye"] = round(sayac.stt_saniye, 1)
 
-    # Deepgram akışı bağlantı açık kaldıkça ses alır ve buna göre ücretlendirir: görüşme süresi esas alınır
-    if sure_sn:
+    # Konuşma tanıma akışı bağlantı açık kaldıkça ses alır ve buna göre ücretlendirir: görüşme süresi esas alınır
+    stt_turu = sayac.stt_turu if sayac else "deepgram"
+    if sure_sn and stt_turu == "azure_mai":
+        kalemler["konusma_yaziya (Azure MAI)"] = sure_sn / 60 * azure_mai_dakika_fiyati()
+    elif sure_sn and stt_turu:
         kalemler["konusma_yaziya (Deepgram)"] = sure_sn / 60 * deepgram_dakika_fiyati()
 
     if analiz_kullanimi:

@@ -54,6 +54,7 @@ from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.azure.tts import AzureHttpTTSService, AzureTTSService
+from pipecat.services.azure.stt import AzureSTTService
 from pipecat.services.deepgram.stt import DeepgramSTTService
 from pipecat.services.llm_service import FunctionCallParams
 from pipecat.services.mcp_service import MCPClient
@@ -94,6 +95,25 @@ def windows_zamanlayicisini_hassaslastir() -> None:
 windows_zamanlayicisini_hassaslastir()
 
 GEREKLI = ("DEEPGRAM_API_KEY", "ANTHROPIC_API_KEY", "AZURE_SPEECH_API_KEY")
+MAI_MODELI = "mai-transcribe-2-streaming"
+
+
+class MaiSTTService(AzureSTTService):
+    """Azure MAI-Transcribe-2-Streaming (önizleme). Model 16 kHz ister (telefonun 8 kHz sesi yükseltilir);
+    dil tr-TR sabitlenir, yoksa İngilizce terimleri duyunca cümlenin ortasında İngilizceye geçebiliyor."""
+
+    def __init__(self, **kwargs):
+        super().__init__(sample_rate=16000, settings=AzureSTTService.Settings(language=Language.TR_TR), **kwargs)
+        self._speech_config.model = MAI_MODELI
+
+
+def stt_sec(agent: dict) -> str:
+    """Agent'ın konuşma tanıma servisi. Azure MAI seçili ama anahtarı yoksa görüşme Deepgram ile sürer."""
+    if agent.get("stt") == "azure_mai":
+        if ayar("AZURE_STT_KEY") and ayar("AZURE_STT_REGION"):
+            return "azure_mai"
+        logger.warning("Azure MAI seçili ama AZURE_STT_KEY / AZURE_STT_REGION ayarlı değil: Deepgram kullanılıyor")
+    return "deepgram"
 
 
 def ayar(ad: str, varsayilan: str | None = None) -> str:
@@ -417,17 +437,20 @@ async def run_bot(
     )
     baslangic: float | None = None
 
-    stt = (
-        None
-        if metin_modu
-        else DeepgramSTTService(
+    stt_turu = stt_sec(agent)
+    if metin_modu:
+        stt = None
+    elif stt_turu == "azure_mai":
+        logger.info("Konuşma tanıma: Azure {} ({})", MAI_MODELI, ayar("AZURE_STT_REGION"))
+        stt = MaiSTTService(api_key=ayar("AZURE_STT_KEY"), region=ayar("AZURE_STT_REGION"))
+    else:
+        stt = DeepgramSTTService(
             api_key=ayar("DEEPGRAM_API_KEY"),
             settings=DeepgramSTTService.Settings(
                 model=ayar("DEEPGRAM_MODEL", "nova-3-general"),
                 language=Language.TR,
             ),
         )
-    )
 
     # Guardlar ve model ayarları (agent ekranından)
     denetci = Denetci(agent.get("guardlar"), olay=denetim_olay)
@@ -609,6 +632,7 @@ async def run_bot(
     # Gecikme ölçümü: kullanıcı sustuktan SERA konuşmaya başlayana kadar geçen süre
     gecikme = UserBotLatencyObserver()
     sayac = KullanimSayaci()  # token, ses süresi, karakter → maliyet
+    sayac.stt_turu = None if metin_modu else stt_turu
 
     @gecikme.event_handler("on_latency_measured")
     async def on_latency_measured(observer, saniye: float):

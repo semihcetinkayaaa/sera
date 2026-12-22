@@ -481,6 +481,7 @@
               <label for="agModel">Model</label><select id="agModel"></select>
               <label for="agSes">Ses</label><select id="agSes"></select>
               <label for="agHiz">Konuşma hızı (boş: normal, ör. 1.05)</label><input id="agHiz" inputmode="decimal" maxlength="10" placeholder="1.0">
+              <label for="agStt">Konuşma tanıma (sesi yazıya çeviren servis)</label><select id="agStt"></select>
               <label for="agMcpEkle">Araçlar (MCP)</label>
               <select id="agMcpEkle" aria-label="MCP sunucusu ekle"></select>
               <div id="agMcpler" style="display:grid;gap:8px;margin-top:8px"></div>
@@ -1276,6 +1277,7 @@ settings:
       $("agYedek").replaceChildren(el("option", { value: "", text: "Yok" }), ...secenekler.modeller.map((m) => el("option", { value: m.id, text: m.ad })));
       $("agEfor").replaceChildren(...secenekler.eforlar.map((x) => el("option", { value: x.id || "", text: x.ad, title: x.aciklama })));
       $("agSes").replaceChildren(...secenekler.sesler.map((x) => el("option", { value: x.id, text: x.ad })));
+      $("agStt").replaceChildren(...(secenekler.stt_secenekleri || []).map((x) => el("option", { value: x.id, text: x.ad, title: x.aciklama || "" })));
       $("agKurallar").textContent = secenekler.sistem_kurallari;
     }
     await agentSeciminiYenile();
@@ -1314,7 +1316,7 @@ settings:
   function yeniAgentFormu() {
     seciliAgent = null; agentListesiCiz(null);
     const temel = [...agentlar].sort((x, y) => x.id - y.id)[0]; // kişilik metni için başlangıç: ilk agent
-    formuDoldur({ ad: "", isim: "SERA", aciklama: "", selamlama: "Merhaba, ben SERA. Size nasıl yardımcı olabilirim?", kisilik: "", model: "claude-haiku-5-5", ses: "tr-TR-EmelNeural", hiz: null, mcp_ops: true, mcp_purpleline: true, araclar: null, surumler: [] });
+    formuDoldur({ ad: "", isim: "SERA", aciklama: "", selamlama: "Merhaba, ben SERA. Size nasıl yardımcı olabilirim?", kisilik: "", model: "claude-haiku-5-5", ses: "tr-TR-EmelNeural", hiz: null, stt: "deepgram", mcp_ops: true, mcp_purpleline: true, araclar: null, surumler: [] });
     if (temel) api("/api/v1/agentlar/" + temel.id).then((t) => { if (!seciliAgent && !$("agKisilik").value) $("agKisilik").value = t.kisilik; }).catch(() => {});
     $("agAd").focus();
   }
@@ -1327,7 +1329,7 @@ settings:
       a.aktif ? null : el("span", { class: "rozet r-bad", text: "Kapalı" })].filter(Boolean)));
     $("agAd").value = a.ad; $("agIsim").value = a.isim; $("agAciklama").value = a.aciklama || "";
     $("agSelamlama").value = a.selamlama; $("agKisilik").value = a.kisilik;
-    $("agModel").value = a.model; $("agSes").value = a.ses; $("agHiz").value = a.hiz || "";
+    $("agModel").value = a.model; $("agSes").value = a.ses; $("agHiz").value = a.hiz || ""; $("agStt").value = a.stt || "deepgram";
     seciliMcp = new Set(mcpVarsayilani(a));
     const l = a.llm || {};
     $("agYedek").value = l.yedek_model || ""; $("agEfor").value = l.efor || ""; $("agMaxToken").value = l.max_token ? String(l.max_token) : "";
@@ -1531,7 +1533,7 @@ settings:
     return {
       ad: $("agAd").value.trim(), isim: $("agIsim").value.trim(), aciklama: $("agAciklama").value.trim() || null,
       selamlama: $("agSelamlama").value.trim(), kisilik: $("agKisilik").value, model: $("agModel").value,
-      ses: $("agSes").value, hiz: $("agHiz").value.trim() || null,
+      ses: $("agSes").value, hiz: $("agHiz").value.trim() || null, stt: $("agStt").value || "deepgram",
       mcp_ops: seciliAgent ? seciliAgent.mcp_ops : true, mcp_purpleline: seciliAgent ? seciliAgent.mcp_purpleline : true, mcp: mcpVerisi(), bilgi: bilgiVerisi(), skiller: skillVerisi(), alt_agentlar: altVerisi(),
       araclar: aracVerisi(),
       llm: llmVerisi(), guardlar: guardVerisi(),
@@ -1548,7 +1550,7 @@ settings:
     if (!seciliAgent) return true;
     const f = formVerisi(), k = seciliAgent;
     const ayni = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
-    return !["ad", "isim", "aciklama", "selamlama", "kisilik", "model", "ses", "hiz", "mcp_ops", "mcp_purpleline"].every((x) => ayni(f[x], k[x]))
+    return !["ad", "isim", "aciklama", "selamlama", "kisilik", "model", "ses", "hiz", "stt", "mcp_ops", "mcp_purpleline"].every((x) => ayni(f[x], k[x]))
       || !ayni(f.araclar && [...f.araclar].sort(), k.araclar && [...k.araclar].sort())
       || !ayni(f.mcp && [...f.mcp].sort(), k.mcp && [...k.mcp].sort())
       || !ayni(f.bilgi && [...f.bilgi].sort(), k.bilgi && [...k.bilgi].sort())
