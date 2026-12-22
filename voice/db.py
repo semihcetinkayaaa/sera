@@ -299,6 +299,8 @@ class Arama(Taban):
     agent_id: Mapped[int | None] = mapped_column(ForeignKey("agentlar.id", ondelete="SET NULL"), default=None)
     agent_surum: Mapped[int | None] = mapped_column(Integer, default=None)
     denetim: Mapped[list[Any] | None] = mapped_column(default=None)  # guard olayları
+    teknik_log: Mapped[list[Any] | None] = mapped_column(default=None)  # görüşmenin log satırları (cagri_log)
+    kalite: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # "Analiz et" sonucu (kalite.py)
     # Aramanın yapıldığı telefon kanalı (silinse de adı kalır)
     kanal_id: Mapped[int | None] = mapped_column(ForeignKey("kanallar.id", ondelete="SET NULL"), default=None)
     kanal_adi: Mapped[str | None] = mapped_column(String(80), default=None)

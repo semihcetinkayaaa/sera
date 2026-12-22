@@ -208,6 +208,14 @@
   .guard-govde textarea { min-height: 54px; font-size: 12.5px; }
   .b-denetim { align-self: center; background: var(--warn-soft); color: var(--warn); font-size: 12px; padding: 4px 10px; border-radius: 999px; max-width: 95%; }
   .denetim-liste { display: grid; gap: 4px; font-size: 12px; }
+  .kalite-ust { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .kalite-ust p { margin: 0; color: var(--muted); font-size: 12px; }
+  .kalite-puan { font-size: 20px; font-weight: 700; }
+  .sorun { border-left: 3px solid var(--line); background: var(--bg); border-radius: 6px; padding: 8px 10px; display: grid; gap: 3px; font-size: 13px; }
+  .sorun.yuksek { border-color: var(--bad); } .sorun.orta { border-color: var(--warn); } .sorun.dusuk { border-color: var(--tool); }
+  .sorun b { font-size: 13px; } .sorun .etiket { color: var(--muted); font-size: 11px; }
+  .sorun .kanit { color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
+  .sorun .oneri { color: var(--ok); }
   .denetim-liste div { background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 5px 8px; }
 
   /* MCP */
@@ -1251,10 +1259,56 @@ settings:
       el("div", { class: "ozellik" }, el("span", { text: "Başlatan" }), el("b", { text: satirKaynak(a) })),
       el("div", { class: "ozellik" }, el("span", { text: "Araçlar" }), el("b", { text: (a.kullanilan_araclar || []).length ? a.kullanilan_araclar.join(", ") : "–" })),
       el("div", { class: "ozellik" }, el("span", { text: "Toplam maliyet" }), el("b", { text: usd(m.toplam) }))));
+    s.append(kaliteBolumu(a));
     const kalemler = Object.entries(m.kalemler || {});
     if (kalemler.length) s.append(el("div", {}, el("h3", { text: "Maliyet ayrıntısı (tahmini)" }),
       el("table", { class: "maliyet" }, el("tbody", {}, ...kalemler.map(([k, v]) => el("tr", {}, el("td", { text: k }), el("td", { class: "sag", text: usd(v) }))),
         el("tr", { class: "toplam" }, el("td", { text: "Toplam" }), el("td", { class: "sag", text: usd(m.toplam) }))))));
+  }
+
+  // ------------------------------------------------ kalite analizi ("Analiz et")
+  const ONEM = { yuksek: "Yüksek", orta: "Orta", dusuk: "Düşük" };
+  const ALAN = { agent_talimati: "Agent talimatı", agent_ayari: "Agent ayarı", sistem_ayari: "Sistem ayarı", konusma_tanima: "Konuşma tanıma", seslendirme: "Seslendirme", telefon: "Telefon", kod: "Kod", diger: "Diğer" };
+  function kaliteBolumu(a) {
+    const kutu = el("div", { id: "kalite" });
+    const sonucCiz = (k) => {
+      const alt = [];
+      alt.push(el("div", { class: "kalite-ust" },
+        el("div", {}, el("span", { class: "kalite-puan", text: k.puan + "/5" }), " ", el("span", { text: k.genel })),
+        dugme("Yeniden analiz et")));
+      alt.push(el("p", { class: "alt", text: "Analiz: " + tarihSaat(k.zaman) + (k.isteyen ? " · " + k.isteyen : "") + (k.maliyet_usd != null ? " · " + usd(k.maliyet_usd) : "") + " · Öneriler otomatik uygulanmaz." }));
+      if (!(k.sorunlar || []).length) alt.push(el("p", { text: "Belirgin bir sorun bulunmadı." }));
+      for (const o of k.sorunlar || []) alt.push(el("div", { class: "sorun " + o.onem },
+        el("b", { text: o.baslik }),
+        el("span", { class: "etiket", text: (ONEM[o.onem] || o.onem) + " · " + (ALAN[o.alan] || o.alan) }),
+        el("span", { class: "kanit", text: "Kanıt: " + o.kanit }),
+        el("span", { text: "Neden: " + o.neden }),
+        el("span", { class: "oneri", text: "Öneri: " + o.oneri })));
+      if ((k.iyi_gidenler || []).length) alt.push(el("div", {}, el("h3", { text: "İyi gidenler" }), el("ul", {}, ...k.iyi_gidenler.map((x) => el("li", { text: x })))));
+      kutu.replaceChildren(el("h3", { text: "Kalite analizi" }), ...alt);
+    };
+    const dugme = (yazi) => {
+      const b = el("button", { class: yazi === "Analiz et" ? "birincil" : "ikincil", type: "button", text: yazi });
+      b.addEventListener("click", async () => {
+        b.disabled = true; b.textContent = "Analiz ediliyor… (30-60 sn)";
+        const id = a.gorusme_id;
+        try {
+          const k = await api("/api/v1/aramalar/" + encodeURIComponent(id) + "/kalite-analizi", { method: "POST" });
+          a.kalite = k; sonucCiz(k);
+        } catch (err) {
+          b.disabled = false; b.textContent = yazi;
+          kutu.querySelector(".hata")?.remove();
+          kutu.append(el("div", { class: "hata", text: err.message }));
+        }
+      });
+      return b;
+    };
+    if (a.kalite) sonucCiz(a.kalite);
+    else kutu.replaceChildren(el("h3", { text: "Kalite analizi" }),
+      el("div", { class: "kalite-ust" },
+        el("p", { text: "Konuşma dökümüne ve bu görüşmenin teknik loguna bakar; sorunları, nedenlerini ve iyileştirme önerilerini çıkarır." + (a.teknik_log_satir ? " (" + a.teknik_log_satir + " log satırı)" : " Bu görüşmenin teknik logu yok; yalnızca döküm incelenir.") }),
+        dugme("Analiz et")));
+    return kutu;
   }
 
   // ------------------------------------------------ agentlar

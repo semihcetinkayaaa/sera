@@ -43,6 +43,8 @@ import agentler
 import alt_agentler
 import asterisk_sip
 import bilgi
+import cagri_log
+import kalite
 import kanallar
 import mcp_yonetimi
 import metrikler
@@ -51,7 +53,7 @@ import slack_kanali
 from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
 from analiz import webhooka_gonder
 from bot import anahtarlari_kontrol_et, ayar, run_bot
-from db import Agent, Arama, OturumYapici, oturum_al, simdi, utc
+from db import Agent, AgentSurumu, Arama, OturumYapici, oturum_al, simdi, utc
 from kimlik import Kimlik, kimlik
 from kimlik import yonlendirici as kimlik_yonlendirici
 from prompts import TEST_ALARMI
@@ -75,6 +77,7 @@ TWILIO_SONUC = {
 
 @asynccontextmanager
 async def yasam(app: FastAPI):
+    cagri_log.kur(lambda: list(CANLI))  # görüşme başına teknik log (kalite analizi için)
     # Sunucu bir görüşmenin ortasında yeniden başladıysa o arama yarım kalmıştır: açık bırakma
     async with OturumYapici() as s:
         sonuc = await s.execute(
@@ -251,6 +254,8 @@ def gorunum(a: Arama, dokum: bool = False) -> dict[str, Any]:
             else ({"id": None, "ad": "Taslak", "surum": None} if a.kaynak == "test" else None)
         ),
     }
+    sonuc["kalite"] = a.kalite
+    sonuc["teknik_log_satir"] = len(a.teknik_log or [])
     if dokum:
         sonuc["dokum"] = a.dokum if a.dokum is not None else calisma.get("canli", [])
     return sonuc
@@ -280,10 +285,13 @@ async def sonuclandir(gid: str) -> None:
 
 async def _sonuclandir(gid: str) -> None:
     calisma = CANLI.pop(gid, {})
+    teknik_log = cagri_log.al(gid)
     async with OturumYapici() as s:
         a = await s.get(Arama, gid)
         if not a or a.durum == "bitti":
             return
+        if teknik_log:
+            a.teknik_log = teknik_log
         kayit = calisma.get("kayit")
         kriz_bildirimi: tuple[str, str | None] | None = None
         if a.tur == "kriz":
@@ -683,6 +691,40 @@ async def arama_durumu(
     if not (a := await s.get(Arama, gid)):
         raise HTTPException(status_code=404, detail="Arama bulunamadı")
     return gorunum(a, dokum=dokum)
+
+
+@app.post("/api/v1/aramalar/{gid}/kalite-analizi")
+async def kalite_analizi(
+    gid: str, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+) -> dict[str, Any]:
+    """Panelde "Analiz et": dökümü ve teknik logu inceleyip sorunları ve iyileştirme önerilerini çıkarır."""
+    if not (a := await s.get(Arama, gid)):
+        raise HTTPException(status_code=404, detail="Arama bulunamadı")
+    if a.durum != "bitti":
+        raise HTTPException(status_code=409, detail="Görüşme bitince analiz edilebilir")
+    if not a.dokum and not a.teknik_log:
+        raise HTTPException(status_code=422, detail="Bu görüşmede incelenecek döküm ya da log yok")
+    agent = None
+    if a.agent_id and a.agent_surum:
+        surum = await s.scalar(
+            select(AgentSurumu).where(
+                AgentSurumu.agent_id == a.agent_id, AgentSurumu.surum == a.agent_surum
+            )
+        )
+        if surum:
+            ic = surum.icerik or {}
+            agent = {x: ic.get(x) for x in ("ad", "model", "ses", "hiz", "stt", "llm")} | {
+                "kisilik": (ic.get("kisilik") or "")[:4000]
+            }
+    try:
+        sonuc, bilgi_ = await kalite.analiz_et(kalite.girdi_hazirla(gorunum(a, dokum=True), a.teknik_log, agent))
+    except Exception as e:
+        logger.error("Kalite analizi başarısız {}: {}", gid[:8], e)
+        raise HTTPException(status_code=502, detail=f"Analiz yapılamadı: {str(e)[:200]}") from e
+    a.kalite = sonuc.model_dump() | bilgi_ | {"zaman": iso(simdi()), "isteyen": k.kullanici.ad if k.kullanici else "API"}
+    await s.commit()
+    logger.info("🔍 Kalite analizi {}: puan {}, {} sorun", gid[:8], sonuc.puan, len(sonuc.sorunlar))
+    return a.kalite
 
 
 @app.get("/api/v1/ozet")

@@ -403,7 +403,13 @@ def gorusme_alarmi(runner_args: RunnerArguments) -> dict | None:
     return dict(TEST_ALARMI) if ayar("SERA_TEST_ALARM") == "1" else None
 
 
-async def run_bot(
+async def run_bot(transport: BaseTransport, **kwargs: Any) -> dict | None:
+    """Görüşmeyi yürütür; görüşmenin bütün log satırları kimliğiyle etiketlenir (cagri_log, kalite analizi)."""
+    with logger.contextualize(gorusme=kwargs.get("oturum")):
+        return await _run_bot(transport, **kwargs)
+
+
+async def _run_bot(
     transport: BaseTransport,
     *,
     alarm: dict | None,
