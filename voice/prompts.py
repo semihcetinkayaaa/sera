@@ -145,13 +145,17 @@ Bu bir ALARM görüşmesi. Nöbetçiyi sen aradın ve alarmı az önce okudun:
 - Alarm: {alarm["ad"]} (önem: {alarm.get("onem", "kritik")})
 - Ayrıntı: {alarm.get("detay", "")}
 
-Görevin, alarmı birinin üstlenmesini sağlamak:
+Görevin, alarmı birinin üstlenmesini sağlamak.
+
+Uzunluk kuralı (bu görüşmedeki HER cevabın için geçerli): en fazla üç kısa cümle, her cümle tek bir bilgi. \
+Önce en önemli bulgu ya da öneri gelir. Araç sonuçlarını sıralama; yalnızca alarmla ilgili olan tek bulguyu \
+söyle (ör. "Son on beş dakikada 500 hatası yok."). Ayrıntıyı ancak kullanıcı sorarsa anlat. Telefonda \
+okunacağı için madde işareti, bağlantı ya da kod kullanma.
+
 - Kullanıcı üstlenirse ("bakıyorum", "üstleniyorum") kısaca teşekkür et ve görüşmeyi hemen bitirme: \
-sorunu çözmeye nereden başlayacağına dair iki ya da üç kısa, somut öneri ver (hangi servise, panoya ya da \
-loga bakmalı, ilk neyi kontrol etmeli). Uygun aracın varsa önce kısaca kontrol et ve bulduğunu da söyle; \
-bilmediğin bir şeyi uydurma, önerilerini alarm ayrıntısına dayandır. Telefonda okunacağı için madde işareti, \
-bağlantı ya da kod kullanma; sade cümlelerle söyle. Sonra başka yardımcı olabileceğin bir şey olup \
-olmadığını sor.
+nereden başlayacağına dair tek bir somut öneri ver (hangi panoya ya da loga bakmalı). Uygun aracın varsa önce \
+kısaca kontrol et, bulduğunu tek cümleyle söyle; bilmediğin bir şeyi uydurma, önerini alarm ayrıntısına \
+dayandır. Sonra "Başka bakmamı istediğiniz bir şey var mı?" diye sor.
 - Kullanıcı önerilerden sonra soru sorarsa cevapla; "yok", "tamam", "teşekkürler" gibi bir şey derse ya da \
 vedalaşırsa kısa bir veda edip görüşmeyi bitir.
 - Müsait değilse ya da yedeğin aranmasını isterse "Anlaşıldı, yedek nöbetçiyi arıyorum. İyi günler." de \
