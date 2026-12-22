@@ -54,6 +54,7 @@ from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.azure.tts import AzureHttpTTSService, AzureTTSService
+from pipecat.services.google.tts import GeminiTTSService
 from pipecat.services.azure.stt import AzureSTTService
 from pipecat.services.deepgram.stt import DeepgramSTTService
 from pipecat.services.llm_service import FunctionCallParams
@@ -105,6 +106,18 @@ class MaiSTTService(AzureSTTService):
     def __init__(self, **kwargs):
         super().__init__(sample_rate=16000, settings=AzureSTTService.Settings(language=Language.TR_TR), **kwargs)
         self._speech_config.model = MAI_MODELI
+
+
+GEMINI_TTS_MODELI = "gemini-3.8-flash-lite-tts"
+YEDEK_SES = "tr-TR-EmelNeural"
+
+
+def ses_sec(ses: str) -> str:
+    """Kullanılacak ses. Gemini sesi seçili ama GEMINI_API_KEY yoksa görüşme Azure Emel ile sürer."""
+    if ses.startswith("gemini:") and not ayar("GEMINI_API_KEY"):
+        logger.warning("Gemini sesi seçili ama GEMINI_API_KEY ayarlı değil: Azure {} kullanılıyor", YEDEK_SES)
+        return YEDEK_SES
+    return ses
 
 
 def stt_sec(agent: dict) -> str:
@@ -495,11 +508,22 @@ async def run_bot(
     # http: her cümle ayrı ayrı, tamamı üretildikten sonra çalınır (cümle aralarında kısa duraklar olur)
     tts_modu = ayar("AZURE_TTS_MODU", "akis").lower()
     tts_sinifi = AzureHttpTTSService if tts_modu == "http" else AzureTTSService
-    ses = agent["ses"]
-    logger.info("Seslendirme: {} ({})", ses, "http, cümle cümle" if tts_modu == "http" else "akış")
+    ses = ses_sec(agent["ses"])
+    gemini = ses.startswith("gemini:")
+    if gemini:
+        logger.info("Seslendirme: Google {} / {}", GEMINI_TTS_MODELI, ses.split(":", 1)[1])
+    else:
+        logger.info("Seslendirme: {} ({})", ses, "http, cümle cümle" if tts_modu == "http" else "akış")
     tts = (
         None
         if metin_modu
+        else GeminiTTSService(
+            api_key=ayar("GEMINI_API_KEY"),
+            settings=GeminiTTSService.Settings(
+                model=GEMINI_TTS_MODELI, voice=ses.split(":", 1)[1], language=Language.TR_TR
+            ),
+        )
+        if gemini
         else tts_sinifi(
             api_key=ayar("AZURE_SPEECH_API_KEY"),
             region=ayar("AZURE_SPEECH_REGION", "germanywestcentral"),
@@ -549,7 +573,14 @@ async def run_bot(
             llm=llm,
             llm_ayari=devir_llm_ayari,
             tts=tts,
-            tts_ayari=lambda v: tts_sinifi.Settings(voice=v, force_locale=not v.startswith("tr-TR")),
+            tts_ayari=lambda v: (
+                # Ses yalnızca aynı sağlayıcı içinde değiştirilebilir (Azure ↔ Gemini geçişi yok)
+                None
+                if ses_sec(v).startswith("gemini:") != gemini
+                else GeminiTTSService.Settings(voice=ses_sec(v).split(":", 1)[1])
+                if gemini
+                else tts_sinifi.Settings(voice=v, force_locale=not v.startswith("tr-TR"))
+            ),
             context=context,
             talimat=agent_talimati,
             olay=lambda t, a, ay: denetci.sistem_olayi(t, a, ay, "agent", "devreye girdi"),
@@ -633,6 +664,7 @@ async def run_bot(
     gecikme = UserBotLatencyObserver()
     sayac = KullanimSayaci()  # token, ses süresi, karakter → maliyet
     sayac.stt_turu = None if metin_modu else stt_turu
+    sayac.tts_turu = "gemini" if gemini else "azure"
 
     @gecikme.event_handler("on_latency_measured")
     async def on_latency_measured(observer, saniye: float):

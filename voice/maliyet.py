@@ -39,6 +39,14 @@ def azure_mai_dakika_fiyati() -> float:
     return _fiyat("FIYAT_AZURE_MAI_DK", 0.009)
 
 
+def gemini_tts_saniye_fiyati() -> float:
+    # Gemini 3.8 Flash-Lite TTS: 10 sn ses 0,0015 USD (2026 sonuna kadar; 1 Ocak 2027'den itibaren iki katı)
+    return _fiyat("FIYAT_GEMINI_TTS_SN", 0.00015)
+
+
+GEMINI_KARAKTER_SANIYE = 16  # Türkçe konuşmada saniyede okunan yaklaşık karakter (ölçüm: 260 karakter ≈ 16 sn)
+
+
 def azure_tts_fiyati() -> float:
     # Neural sesler, 1 milyon karakter başına (Standard S0)
     return _fiyat("FIYAT_AZURE_TTS_1M", 16.0)
@@ -65,6 +73,7 @@ class KullanimSayaci(BaseObserver):
         self.stt_saniye = 0.0
         self.tts_karakter = 0
         self.stt_turu: str | None = "deepgram"  # deepgram | azure_mai | None (yazılı görüşme)
+        self.tts_turu = "azure"  # azure | gemini
 
     async def on_push_frame(self, data: FramePushed):
         frame = data.frame
@@ -99,7 +108,11 @@ def kullanim_ve_maliyet(
                 model, s["giris"], s["cikis"], s["onbellek_okuma"], s["onbellek_yazma"]
             )
         kullanim["tts_karakter"] = sayac.tts_karakter
-        kalemler["seslendirme (Azure)"] = sayac.tts_karakter * azure_tts_fiyati() / 1_000_000
+        if sayac.tts_turu == "gemini":
+            # Gemini ses süresine göre ücretlendirir: süre, okunan karakterden tahmin edilir
+            kalemler["seslendirme (Gemini)"] = sayac.tts_karakter / GEMINI_KARAKTER_SANIYE * gemini_tts_saniye_fiyati()
+        else:
+            kalemler["seslendirme (Azure)"] = sayac.tts_karakter * azure_tts_fiyati() / 1_000_000
         kullanim["stt_ses_saniye"] = round(sayac.stt_saniye, 1)
 
     # Konuşma tanıma akışı bağlantı açık kaldıkça ses alır ve buna göre ücretlendirir: görüşme süresi esas alınır

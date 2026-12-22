@@ -70,6 +70,13 @@ SESLER = [
     {"id": "it-IT-Isabella:DragonHDLatestNeural", "ad": "Isabella HD (kadın, duyguya göre ton)"},
     {"id": "en-US-Andrew:DragonHDLatestNeural", "ad": "Andrew HD (erkek, duyguya göre ton)"},
     {"id": "de-DE-Florian:DragonHDLatestNeural", "ad": "Florian HD (erkek, duyguya göre ton)"},
+    # Google Gemini 3.8 Flash-Lite TTS (GEMINI_API_KEY gerekir; konuşma hızı ayarı uygulanmaz)
+    {"id": "gemini:Charon", "ad": "Gemini Charon (erkek, terimleri en doğru okuyan)"},
+    {"id": "gemini:Kore", "ad": "Gemini Kore (kadın)"},
+    {"id": "gemini:Aoede", "ad": "Gemini Aoede (kadın)"},
+    {"id": "gemini:Leda", "ad": "Gemini Leda (kadın)"},
+    {"id": "gemini:Zephyr", "ad": "Gemini Zephyr (kadın)"},
+    {"id": "gemini:Puck", "ad": "Gemini Puck (erkek)"},
 ]
 # Konuşma tanıma (ses → yazı). Azure MAI önizlemededir; dil her zaman tr-TR sabitlenir.
 STT_SECENEKLERI = [
