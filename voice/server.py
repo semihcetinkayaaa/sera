@@ -693,11 +693,14 @@ async def arama_listesi(
 
 @app.get("/api/v1/aramalar/{gid}")
 async def arama_durumu(
-    gid: str, dokum: bool = False, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+    gid: str, dokum: bool = False, log: bool = False, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
 ) -> dict[str, Any]:
     if not (a := await s.get(Arama, gid)):
         raise HTTPException(status_code=404, detail="Arama bulunamadı")
-    return gorunum(a, dokum=dokum)
+    sonuc = gorunum(a, dokum=dokum)
+    if log:  # paneldeki "Teknik log" sekmesi (numaralar zaten maskeli)
+        sonuc["teknik_log"] = a.teknik_log or []
+    return sonuc
 
 
 @app.post("/api/v1/aramalar/{gid}/kalite-analizi")
@@ -1011,7 +1014,7 @@ PANEL = Path(__file__).with_name("panel.html")
 PANEL_BASLIKLARI = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-        "connect-src 'self'; img-src 'self' data:; media-src 'self'; worker-src 'self'; "
+        "connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; worker-src 'self'; "
         "frame-ancestors 'none'; "
         "base-uri 'none'; form-action 'none'"
     ),
@@ -1036,6 +1039,9 @@ async def panel() -> HTMLResponse:
 PANEL_DOSYALARI = {
     "panel_ses.js": ("text/javascript; charset=utf-8", "no-cache"),
     "giris.gif": ("image/gif", "public, max-age=86400"),
+    # Manrope (SIL Open Font License): panel yazı tipi; dışarıdan (Google Fonts) yüklenmez
+    "manrope-latin.woff2": ("font/woff2", "public, max-age=2592000, immutable"),
+    "manrope-latin-ext.woff2": ("font/woff2", "public, max-age=2592000, immutable"),
 }
 
 

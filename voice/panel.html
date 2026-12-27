@@ -5,12 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>SERA Panel</title>
+<link rel="preload" href="/panel/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+  /* Manrope (SIL Open Font License), SERA ile birlikte gelir */
+  @font-face { font-family: Manrope; font-style: normal; font-weight: 400 800; font-display: swap; src: url(/panel/manrope-latin-ext.woff2) format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: Manrope; font-style: normal; font-weight: 400 800; font-display: swap; src: url(/panel/manrope-latin.woff2) format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
   :root {
-    --bg: #f5f6f8; --panel: #ffffff; --text: #16181d; --muted: #646b78; --line: #e3e6eb; --hover: #f0f2f5;
+    --bg: #f6f6f8; --panel: #ffffff; --text: #0b0b10; --muted: #62636f; --line: #e6e6ec; --hover: #f1f1f5;
     --accent: #5b3fd6; --accent-soft: #eeeafd; --ok: #13845a; --ok-soft: #e3f5ec;
     --warn: #a86400; --warn-soft: #fdf1dc; --bad: #c02f3a; --bad-soft: #fce8ea; --tool: #2d6a9f; --tool-soft: #e6f0f9;
-    --radius: 10px; --shadow: 0 1px 2px rgba(16, 24, 40, .06); --overlay: rgba(15, 17, 21, .35);
+    --radius: 12px; --shadow: 0 1px 2px rgba(16, 24, 40, .06); --overlay: rgba(15, 17, 21, .35);
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -21,9 +27,68 @@
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 Manrope, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-feature-settings: "tnum" 0; }
   button, input, select, textarea { font: inherit; color: inherit; }
   .gizli { display: none !important; }
+
+  /* yeni düzen: sol menü */
+  #uygulama { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+  .yan { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 16px; z-index: 5; }
+  .yan .marka { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; letter-spacing: -.01em; padding: 0 8px; }
+  .yan .logo { width: 30px; height: 30px; border-radius: 9px; font-size: 14px; }
+  #nav { display: flex; flex-direction: column; gap: 14px; height: auto; overflow: visible; }
+  #nav .grup { display: grid; gap: 2px; }
+  #nav .grup small { color: var(--muted); font-size: 11px; font-weight: 700; padding: 0 10px 4px; }
+  #nav button { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; border: 0; border-radius: 8px; padding: 8px 10px; text-align: left; color: var(--text); font-weight: 600; background: none; }
+  #nav button:hover { background: var(--hover); }
+  #nav button.secili { background: var(--accent-soft); color: var(--accent); border: 0; }
+  #nav .ikon { width: 20px; text-align: center; }
+  #nav .sayac { margin-left: auto; background: var(--ok); }
+  #navYonetim:not(:has(button:not(.gizli))) { display: none; }
+  .yan .kullanici { margin: auto 0 0; display: grid; gap: 8px; border-top: 1px solid var(--line); padding: 12px 8px 0; white-space: normal; }
+  .yan .kullanici .kim { display: grid; } .yan .kullanici .ad { font-weight: 700; } .yan .kullanici .rol { color: var(--muted); font-size: 12px; }
+  .yan .kullanici .eylem { display: flex; gap: 6px; } .yan .kullanici .eylem button { flex: 1; }
+  main { max-width: 1400px; width: 100%; margin: 0; padding: 24px 28px 40px; }
+  .sayfa-ust { margin-bottom: 18px; }
+  .sayfa-ust h1 { margin: 0; font-size: 26px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; }
+  .sayfa-ust p { margin: 4px 0 0; color: var(--muted); }
+  .sayfa-ust p:empty { display: none; }
+  @media (max-width: 860px) {
+    #uygulama { grid-template-columns: 1fr; }
+    .yan { position: sticky; height: auto; flex-direction: row; align-items: center; padding: 8px 10px; gap: 10px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+    .yan .marka { padding: 0; font-size: 0; gap: 0; } .yan .marka .logo { font-size: 13px; }
+    #nav { flex-direction: row; gap: 4px; } #nav .grup { display: flex; gap: 2px; } #nav .grup small { display: none; }
+    #nav button { white-space: nowrap; padding: 7px 10px; }
+    .yan .kullanici { border: 0; padding: 0; margin: 0 0 0 auto; display: flex; } .yan .kullanici .kim { display: none; }
+    main { padding: 16px 12px 32px; }
+  }
+
+  /* agent düzenleyici sekmeleri */
+  .ag-sekmeler { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding: 0 12px; overflow-x: auto; }
+  .ag-sekmeler button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 11px 12px; color: var(--muted); font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .ag-sekmeler button.secili { color: var(--text); border-bottom-color: var(--accent); }
+  .ag-panel { padding: 16px; display: grid; gap: 4px; }
+  .ag-panel > label:first-child, .ag-panel > div:first-child > label { margin-top: 0; }
+  .ag-alt { border-top: 1px solid var(--line); padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+  .ag-alt label { margin-top: 0; }
+  .ag-alt .genis { width: auto; margin: 0; padding-left: 28px; padding-right: 28px; }
+  .ag-alt .hata, .ag-alt .bilgi { grid-column: 1 / -1; margin: 0; }
+  @media (max-width: 700px) { .ag-alt { grid-template-columns: 1fr; } }
+  .ses-kartlar { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-bottom: 6px; }
+  .ses-kart { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; display: grid; gap: 4px; cursor: pointer; background: var(--panel); text-align: left; }
+  .ses-kart:hover { border-color: var(--accent); }
+  .ses-kart.secili { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+  .ses-kart b { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; }
+  .ses-kart small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .ses-kart .oynat { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; font-size: 11px; flex-shrink: 0; cursor: pointer; }
+  .ses-kart .oynat:disabled { opacity: .5; }
+
+  /* görüşme ayrıntısı sekmeleri */
+  .c-sekmeler { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding: 0 12px; }
+  .c-sekmeler button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 10px 12px; color: var(--muted); font-weight: 600; cursor: pointer; }
+  .c-sekmeler button.secili { color: var(--text); border-bottom-color: var(--accent); }
+  .c-sekmeler button:disabled { opacity: .45; cursor: default; }
+  .teknik-log { margin: 0; padding: 14px 16px; font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 
   /* üst çubuk */
   header { display: flex; align-items: center; gap: 20px; padding: 0 24px; height: 56px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
@@ -108,7 +173,7 @@
 
   /* ayrıntı çekmecesi */
   .perde { position: fixed; inset: 0; background: var(--overlay); z-index: 20; }
-  .cekmece { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100%); background: var(--panel); border-left: 1px solid var(--line); z-index: 21; display: flex; flex-direction: column; }
+  .cekmece { position: fixed; top: 0; right: 0; bottom: 0; width: min(860px, 100%); background: var(--panel); border-left: 1px solid var(--line); z-index: 21; display: flex; flex-direction: column; }
   .cekmece .baslik { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
   .cekmece h2 { margin: 0 0 2px; font-size: 15px; }
   .cekmece .alt { color: var(--muted); font-size: 13px; }
@@ -159,8 +224,8 @@
   .kirmizi { background: var(--bad); color: #fff; }
 
   /* agentlar */
-  .ag-duzen { display: grid; grid-template-columns: 240px minmax(0, 1fr) 390px; gap: 18px; align-items: start; }
-  @media (max-width: 1360px) { .ag-duzen { grid-template-columns: 240px minmax(0, 1fr); } .test-kart { grid-column: 1 / -1; position: static !important; max-height: none !important; } }
+  .ag-duzen { display: grid; grid-template-columns: 220px minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+  @media (max-width: 1440px) { .ag-duzen { grid-template-columns: 240px minmax(0, 1fr); } .test-kart { grid-column: 1 / -1; position: static !important; max-height: none !important; } }
   @media (max-width: 980px) { .ag-duzen { grid-template-columns: 1fr; } }
   main:has(#sekme-agentlar:not(.gizli)) { max-width: 1760px; }
   .ag-duzen > * { min-width: 0; }
@@ -174,7 +239,7 @@
   .ag-ust { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   #agForm { container-type: inline-size; }
   .ag-govde { display: grid; grid-template-columns: 1fr; gap: 18px; padding: 16px; }
-  @container (min-width: 780px) { .ag-govde { grid-template-columns: 1fr 280px; } }
+  
   .ag-govde > * { min-width: 0; }
   textarea.kisilik { min-height: 340px; font: 13px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; }
   .yardim { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
@@ -339,28 +404,36 @@
 
 <!-- uygulama -->
 <div id="uygulama" class="gizli">
-  <header>
-    <div class="marka"><div class="logo">S</div>SERA <small style="color:var(--muted);font-weight:450">Operasyon</small></div>
-    <nav id="nav">
-      <button type="button" data-sekme="canli" class="secili">Canlı<span id="navSayac" class="sayac gizli"></span></button>
-      <button type="button" data-sekme="gecmis">Geçmiş</button>
-      <button type="button" data-sekme="agentlar">Agentlar</button>
-      <button type="button" data-sekme="kanallar">Kanallar</button>
-      <button type="button" data-sekme="kaynaklar">YZ Kaynakları</button>
-      <button type="button" data-sekme="mcp">MCP</button>
-      <button type="button" data-sekme="bilgi">Bilgi</button>
-      <button type="button" data-sekme="skiller">Skiller</button>
-      <button type="button" data-sekme="kullanicilar" id="navKullanicilar" class="gizli">Kullanıcılar</button>
+  <aside class="yan">
+    <div class="marka"><div class="logo">S</div>SERA</div>
+    <nav id="nav" aria-label="Bölümler">
+      <div class="grup"><small>Genel</small>
+        <button type="button" data-sekme="canli" class="secili"><span class="ikon">🏠</span>Ana sayfa<span id="navSayac" class="sayac gizli"></span></button>
+        <button type="button" data-sekme="gecmis"><span class="ikon">📞</span>Görüşmeler</button>
+      </div>
+      <div class="grup"><small>Oluştur</small>
+        <button type="button" data-sekme="agentlar"><span class="ikon">🤖</span>Agentlar</button>
+        <button type="button" data-sekme="bilgi"><span class="ikon">📚</span>Bilgi tabanı</button>
+        <button type="button" data-sekme="skiller"><span class="ikon">🧩</span>Skiller</button>
+        <button type="button" data-sekme="mcp"><span class="ikon">🔧</span>Araçlar (MCP)</button>
+      </div>
+      <div class="grup"><small>Bağlantılar</small>
+        <button type="button" data-sekme="kanallar"><span class="ikon">☎️</span>Kanallar</button>
+        <button type="button" data-sekme="kaynaklar"><span class="ikon">🎛️</span>YZ kaynakları</button>
+      </div>
+      <div class="grup" id="navYonetim"><small>Yönetim</small>
+        <button type="button" data-sekme="kullanicilar" id="navKullanicilar" class="gizli"><span class="ikon">👥</span>Kullanıcılar</button>
+      </div>
     </nav>
     <div class="kullanici">
-      <span><span class="ad" id="benAd"></span> <span class="rol" id="benRol"></span></span>
-      <button class="ikincil" type="button" id="sifreAc">Şifre</button>
-      <button class="ikincil" type="button" id="cikis">Çıkış</button>
+      <span class="kim"><span class="ad" id="benAd"></span><span class="rol" id="benRol"></span></span>
+      <span class="eylem"><button class="ikincil" type="button" id="sifreAc">Şifre</button><button class="ikincil" type="button" id="cikis">Çıkış</button></span>
     </div>
-  </header>
+  </aside>
 
   <main>
-    <div class="serit">
+    <div class="sayfa-ust"><h1 id="sayfaBaslik">Ana sayfa</h1><p id="sayfaAlt"></p></div>
+    <div class="serit" id="serit">
       <div class="sayi"><span>Şu an süren</span><b id="sAktif">–</b></div>
       <div class="sayi"><span>Bugün arama</span><b id="sBugun">–</b></div>
       <div class="sayi"><span>Bugün üstlenilen</span><b id="sUstlenilen">–</b></div>
@@ -431,7 +504,7 @@
         </div>
         <div class="tablo-kap">
           <table>
-            <thead><tr><th>Zaman</th><th>Alarm</th><th>Telefon</th><th>Başlatan</th><th>Arama</th><th>Karar</th><th class="sag">Süre</th><th class="sag">Maliyet</th></tr></thead>
+            <thead><tr><th>Zaman</th><th>Alarm</th><th>Telefon</th><th>Başlatan</th><th>Arama</th><th>Karar</th><th class="sag">Kalite</th><th class="sag">Süre</th><th class="sag">Maliyet</th></tr></thead>
             <tbody id="gecmisTablo"></tbody>
           </table>
         </div>
@@ -460,8 +533,15 @@
             </span>
           </div>
           <div id="agSaltOkunur" class="salt-okunur-not gizli">Agentları yalnızca yöneticiler düzenleyebilir. Görüşme başlatırken istediğiniz agent'ı seçebilirsiniz.</div>
-          <div class="ag-govde">
-            <div>
+          <div class="ag-sekmeler" id="agSekmeler" role="tablist" aria-label="Agent ayarları">
+            <button type="button" data-ag="davranis" class="secili" role="tab">Davranış</button>
+            <button type="button" data-ag="ses" role="tab">Ses</button>
+            <button type="button" data-ag="araclar" role="tab">Araçlar ve bilgi</button>
+            <button type="button" data-ag="alt" role="tab">Alt agent'lar</button>
+            <button type="button" data-ag="guvenlik" role="tab">Güvenlik</button>
+            <button type="button" data-ag="surumler" role="tab">Sürümler</button>
+          </div>
+          <div class="ag-panel" data-agp="davranis">
               <div class="iki" style="grid-template-columns: 1fr 1fr">
                 <div><label for="agAd">Agent adı (panelde görünür)</label><input id="agAd" required minlength="2" maxlength="80"></div>
                 <div><label for="agIsim">Konuşurken kendine verdiği ad</label><input id="agIsim" required maxlength="40"></div>
@@ -475,7 +555,8 @@
               <textarea id="agKisilik" class="kisilik" required minlength="20" maxlength="20000" spellcheck="false"></textarea>
               <p class="yardim">Agent'ın kim olduğu, nasıl konuştuğu, neye dikkat ettiği. Kaydettiğiniz anda sonraki görüşmelerde geçerli olur.</p>
               <details class="kurallar"><summary>Sabit sistem kuralları (her agent'a otomatik eklenir, değiştirilemez)</summary><pre id="agKurallar"></pre></details>
-              <details class="ag-bolum" id="agModelBolum">
+              <label for="agModel">Dil modeli</label><select id="agModel"></select>
+              <details class="ag-bolum" id="agModelBolum" style="margin-top:10px">
                 <summary>⚙️ Model ayarları <span class="rozet" id="agModelOzet"></span></summary>
                 <div class="ic">
                   <div class="uc">
@@ -488,21 +569,19 @@
                   <p class="yardim" style="margin:0">Yedek model: ana model aşırı yük ya da sunucu hatası verirse aynı istek yedekle tekrarlanır. Sıcaklık (temperature) ve top_p bu modellerde desteklenmediği için yoktur; cevabın üslubunu kişilik metniyle, uzunluğunu "kısa konuş" gibi talimatlarla yönetin.</p>
                 </div>
               </details>
-              <details class="ag-bolum" id="agGuardBolum">
-                <summary>🛡️ Guardlar <span class="rozet" id="agGuardOzet"></span></summary>
-                <div class="ic">
-                  <p class="yardim" style="margin:0">Giriş guard'ları kullanıcının sözünü model görmeden, çıkış guard'ları agent'ın her cümlesini seslendirilmeden önce denetler. Kural kontrolleri anında ve ücretsizdir. LLM kontrolü daha akıllıdır ama "senkron" modda her cümleye yaklaşık 1–3 saniye ekler; sesli görüşmede "izle" modu (yalnızca kayıt) önerilir.</p>
-                  <div id="agGuardlar" style="display:grid;gap:8px"></div>
-                </div>
-              </details>
-            </div>
-            <div>
-              <label for="agModel">Model</label><select id="agModel"></select>
-              <label for="agSes">Ses</label><select id="agSes"></select>
-              <label for="agHiz">Konuşma hızı (boş: normal, ör. 1.05)</label><input id="agHiz" inputmode="decimal" maxlength="10" placeholder="1.0">
-              <label for="agSesYedek">Yedek ses (Gemini sesi bir cümlede hata verirse o cümleyi okur)</label><select id="agSesYedek"></select>
+          </div>
+          <div class="ag-panel gizli" data-agp="ses">
+              <label>Ses <span style="font-weight:500">(kartta ▶ telefon kalitesinde örnek çalar)</span></label>
+              <div class="ses-kartlar" id="agSesKartlar"></div>
+              <label for="agSes">Ses (listeden)</label><select id="agSes"></select>
+              <div class="iki" style="grid-template-columns: 1fr 1fr">
+                <div><label for="agSesYedek">Yedek ses (Gemini bir cümlede hata verirse okur)</label><select id="agSesYedek"></select></div>
+                <div><label for="agHiz">Konuşma hızı (boş: normal, ör. 1.05)</label><input id="agHiz" inputmode="decimal" maxlength="10" placeholder="1.0"></div>
+              </div>
               <label for="agStt">Konuşma tanıma (sesi yazıya çeviren servis)</label><select id="agStt"></select>
-              <p class="yardim">Ses ve konuşma tanıma seçenekleri <b>YZ Kaynakları</b> sekmesindeki kataloglardan gelir.</p>
+              <p class="yardim">Sesler ve konuşma tanıma seçenekleri <b>YZ kaynakları</b> kataloglarından gelir; telaffuz sözlüğü de orada düzenlenir.</p>
+          </div>
+          <div class="ag-panel gizli" data-agp="araclar">
               <label for="agMcpEkle">Araçlar (MCP)</label>
               <select id="agMcpEkle" aria-label="MCP sunucusu ekle"></select>
               <div id="agMcpler" style="display:grid;gap:8px;margin-top:8px"></div>
@@ -512,19 +591,34 @@
               <label for="agSkillEkle">Skiller</label>
               <select id="agSkillEkle" aria-label="Skill ekle"></select>
               <div id="agSkiller" style="display:grid;gap:6px;margin-top:8px"></div>
+          </div>
+          <div class="ag-panel gizli" data-agp="alt">
               <label for="agAltEkle">Alt agent'lar</label>
               <select id="agAltEkle" aria-label="Alt agent ekle"></select>
               <div id="agAltlar" style="display:grid;gap:6px;margin-top:8px"></div>
-              <label for="agNot">Değişiklik notu (isteğe bağlı)</label>
-              <input id="agNot" maxlength="300" placeholder="ör. Daha kısa cevap vermesi istendi">
-              <button class="birincil genis" type="submit" id="agKaydet">Kaydet</button>
-              <div id="agHata" class="hata gizli"></div>
-              <div id="agBilgi" class="bilgi gizli"></div>
+              <p class="yardim">Devir: konuşmayı başka bir agent'a verir. Araç: arka planda başka bir agent'a görev yaptırır.</p>
+          </div>
+          <div class="ag-panel gizli" data-agp="guvenlik">
+              <details class="ag-bolum" id="agGuardBolum" open>
+                <summary>🛡️ Guardlar <span class="rozet" id="agGuardOzet"></span></summary>
+                <div class="ic">
+                  <p class="yardim" style="margin:0">Giriş guard'ları kullanıcının sözünü model görmeden, çıkış guard'ları agent'ın her cümlesini seslendirilmeden önce denetler. Kural kontrolleri anında ve ücretsizdir. LLM kontrolü daha akıllıdır ama "senkron" modda her cümleye yaklaşık 1–3 saniye ekler; sesli görüşmede "izle" modu (yalnızca kayıt) önerilir.</p>
+                  <div id="agGuardlar" style="display:grid;gap:8px"></div>
+                </div>
+              </details>
+          </div>
+          <div class="ag-panel gizli" data-agp="surumler">
               <div id="agSurumKap">
                 <label>Sürüm geçmişi</label>
                 <div class="surumler" id="agSurumler"></div>
               </div>
-            </div>
+          </div>
+          <div class="ag-alt">
+              <div><label for="agNot">Değişiklik notu (isteğe bağlı)</label>
+              <input id="agNot" maxlength="300" placeholder="ör. Daha kısa cevap vermesi istendi"></div>
+              <button class="birincil genis" type="submit" id="agKaydet">Kaydet</button>
+              <div id="agHata" class="hata gizli"></div>
+              <div id="agBilgi" class="bilgi gizli"></div>
           </div>
         </form>
 
@@ -1002,9 +1096,15 @@ settings:
     <button class="kirmizi" type="button" id="webBitir">Görüşmeyi bitir</button>
   </div>
   <div class="adimlar" id="adimlar"></div>
+  <div class="c-sekmeler" id="cSekmeler" role="tablist" aria-label="Görüşme ayrıntısı">
+    <button type="button" data-c="dokum" class="secili" role="tab">Döküm</button>
+    <button type="button" data-c="sonuc" role="tab">Analiz ve kalite</button>
+    <button type="button" data-c="log" role="tab">Teknik log</button>
+  </div>
   <div class="govde" id="cGovde">
     <div class="dokum" id="dokum" aria-live="polite"></div>
     <div class="sonuc gizli" id="sonuc"></div>
+    <pre class="teknik-log gizli" id="cLog"></pre>
   </div>
 </aside>
 
@@ -1081,7 +1181,7 @@ settings:
   async function basla() {
     try { ben = await api("/api/v1/ben"); } catch { goster($("giris"), true); return; }
     goster($("giris"), false); goster($("uygulama"), true);
-    $("benAd").textContent = ben.ad; $("benRol").textContent = ben.rol === "yonetici" ? "· Yönetici" : "";
+    $("benAd").textContent = ben.ad; $("benRol").textContent = ben.rol === "yonetici" ? "Yönetici" : "Kullanıcı";
     goster($("navKullanicilar"), ben.rol === "yonetici");
     sekmeyeGec("canli");
     agentSeciminiYenile();
@@ -1097,9 +1197,23 @@ settings:
   $("cikis").addEventListener("click", async () => { try { await api("/api/v1/oturum", { method: "DELETE" }); } catch {} oturumKapandi(); });
 
   // ------------------------------------------------ sekmeler
+  const SAYFALAR = {
+    canli: ["Ana sayfa", "Yeni görüşme başlat, süren görüşmeleri izle."],
+    gecmis: ["Görüşmeler", "Tüm aramalar ve yazışmalar; satıra tıklayınca döküm, analiz ve teknik log açılır."],
+    agentlar: ["Agentlar", "Kişilik, ses, araçlar ve güvenlik ayarları; sağdaki panelden hemen deneyin."],
+    bilgi: ["Bilgi tabanı", "Agent'ların aradığı belgeler ve sayfalar."],
+    skiller: ["Skiller", "Agent'lara eklenen hazır talimat paketleri."],
+    mcp: ["Araçlar (MCP)", "Agent'ların kullandığı araç sunucuları."],
+    kanallar: ["Kanallar", "Telefon (Twilio, SIP trunk) ve Slack bağlantıları."],
+    kaynaklar: ["YZ kaynakları", "Ses, konuşma tanıma ve dil modeli sağlayıcıları; katalog, ses denemesi ve telaffuz sözlüğü."],
+    kullanicilar: ["Kullanıcılar", "Panel hesapları ve yetkileri."],
+  };
   function sekmeyeGec(ad) {
     sekme = ad;
-    for (const b of $("nav").querySelectorAll("button")) b.classList.toggle("secili", b.dataset.sekme === ad);
+    const [baslik, alt] = SAYFALAR[ad] || [ad, ""];
+    $("sayfaBaslik").textContent = baslik; $("sayfaAlt").textContent = alt;
+    goster($("serit"), ad === "canli");
+    for (const b of $("nav").querySelectorAll("button[data-sekme]")) b.classList.toggle("secili", b.dataset.sekme === ad);
     for (const s of ["canli", "gecmis", "agentlar", "kanallar", "kaynaklar", "mcp", "bilgi", "skiller", "kullanicilar"]) goster($("sekme-" + s), s === ad);
     clearInterval(zamanlayicilar.canli); clearInterval(zamanlayicilar.gecmis);
     if (ad === "canli") { canliYenile(); zamanlayicilar.canli = setInterval(canliYenile, 2000); }
@@ -1161,6 +1275,7 @@ settings:
       kisa ? null : el("td", { text: satirKaynak(a) }),
       kisa ? null : el("td", { text: SONUC[a.arama_sonucu] || "–" }),
       el("td", {}, kararRozeti(a)),
+      kisa ? null : el("td", { class: "sag", text: a.kalite ? a.kalite.puan + "/5" : "–", title: a.kalite ? a.kalite.genel : "Analiz edilmedi" }),
       kisa ? null : el("td", { class: "sag", text: sure(a.sure_sn) }),
       el("td", { class: "sag", text: usd(a.maliyet && a.maliyet.toplam) }));
     tr.addEventListener("click", () => cekmeceAc(a.gorusme_id));
@@ -1305,8 +1420,27 @@ settings:
 
   // ------------------------------------------------ ayrıntı çekmecesi
   let sonDokumSayisi = -1;
+  let cSekme = "dokum";
+  function cSekmeUygula() {
+    for (const b of $("cSekmeler").querySelectorAll("button")) b.classList.toggle("secili", b.dataset.c === cSekme);
+    goster($("dokum"), cSekme === "dokum");
+    goster($("sonuc"), cSekme === "sonuc" && $("sonuc").childElementCount > 0);
+    goster($("cLog"), cSekme === "log");
+  }
+  $("cSekmeler").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-c]"); if (!b || b.disabled) return;
+    cSekme = b.dataset.c; cSekmeUygula();
+    if (cSekme === "log" && seciliId) {
+      const id = seciliId; $("cLog").textContent = "Yükleniyor…";
+      try {
+        const a = await api("/api/v1/aramalar/" + encodeURIComponent(id) + "?log=true");
+        if (id === seciliId) $("cLog").textContent = (a.teknik_log || []).join("\n") || "Bu görüşmenin teknik logu yok (log toplama eklenmeden önceki bir görüşme ya da görüşme sürüyor).";
+      } catch (err) { $("cLog").textContent = err.message; }
+    }
+  });
   function cekmeceAc(id) {
-    seciliId = id; sonDokumSayisi = -1;
+    seciliId = id; sonDokumSayisi = -1; cSekme = "dokum"; $("cLog").textContent = "";
+    $("cSekmeler").querySelector('[data-c="sonuc"]').disabled = true;
     $("dokum").replaceChildren(); goster($("sonuc"), false);
     const buGorusme = web && web.id === id;
     goster($("webCubuk"), !!buGorusme);
@@ -1350,7 +1484,8 @@ settings:
       if (!satirlar.length) $("dokum").append(el("div", { class: "bos", text: a.durum === "bitti" ? "Görüşme olmadı." : "Telefon açılınca konuşma burada canlı akacak…" }));
       if (altta) kutu.scrollTop = kutu.scrollHeight;
     }
-    if (a.durum === "bitti") { clearInterval(zamanlayicilar.detay); sonucuGoster(a); if (!web || web.id !== id) goster($("webCubuk"), false); }
+    if (a.durum === "bitti") { clearInterval(zamanlayicilar.detay); sonucuGoster(a); $("cSekmeler").querySelector('[data-c="sonuc"]').disabled = false; if (!web || web.id !== id) goster($("webCubuk"), false); }
+    cSekmeUygula();
   }
 
   function sonucuGoster(a) {
@@ -1497,6 +1632,7 @@ settings:
     $("agModel").value = a.model; $("agSes").value = a.ses; $("agHiz").value = a.hiz || ""; $("agStt").value = a.stt || "deepgram"; $("agSesYedek").value = a.ses_yedek || "";
     if (!$("agSes").value && $("agSes").options.length) $("agSes").selectedIndex = 0;
     if (!$("agStt").value && $("agStt").options.length) $("agStt").selectedIndex = 0;
+    sesKartlariCiz();
     seciliMcp = new Set(mcpVarsayilani(a));
     const l = a.llm || {};
     $("agYedek").value = l.yedek_model || ""; $("agEfor").value = l.efor || ""; $("agMaxToken").value = l.max_token ? String(l.max_token) : "";
@@ -1731,6 +1867,42 @@ settings:
     r.textContent = !seciliAgent ? "Kaydedilmemiş yeni agent" : taslak ? "Kaydedilmemiş değişikliklerle" : "Sürüm " + seciliAgent.surum;
     r.className = "rozet " + (taslak ? "r-warn" : "r-acc");
   }
+  $("agSekmeler").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-ag]"); if (!b) return;
+    for (const x of $("agSekmeler").querySelectorAll("button")) x.classList.toggle("secili", x === b);
+    for (const p of $("agForm").querySelectorAll("[data-agp]")) goster(p, p.dataset.agp === b.dataset.ag);
+  });
+  // Ses kartları: listedeki seçenekleri dinlenebilir kartlar olarak gösterir (seçim #agSes'e yazılır)
+  let sesCalan = null;
+  function sesKartlariCiz() {
+    const kap = $("agSesKartlar"); if (!kap) return;
+    const duzenler = yonetici();
+    kap.replaceChildren(...[...$("agSes").options].map((o) => {
+      const [ad, kaynak] = o.text.split(" · ");
+      const kart = el("div", { class: "ses-kart" + (o.value === $("agSes").value ? " secili" : ""), role: "button", tabindex: "0" });
+      const m = /^k(\d+):(.+)$/.exec(o.value);
+      const oynat = el("button", { type: "button", class: "oynat", text: "▶", title: m ? "Örnek dinle" : "Bu ses için örnek yok (YZ kaynaklarına bağlı değil)" });
+      oynat.disabled = !m;
+      oynat.addEventListener("click", async (e) => {
+        e.stopPropagation(); if (!m) return;
+        oynat.disabled = true; oynat.textContent = "…";
+        try {
+          const r = await fetch("/api/v1/yz-kaynaklari/" + m[1] + "/dinle", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ses: m[2], metin: "Merhaba, ben " + ($("agIsim").value || "SERA") + ". Kritik bir alarm için arıyorum, bu alarmı üstlenebilir misiniz?", telefon: true }) });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "Seslendirme başarısız");
+          if (sesCalan) sesCalan.pause();
+          sesCalan = new Audio(URL.createObjectURL(await r.blob())); await sesCalan.play();
+        } catch (err) { hataYaz($("agHata"), String(err.message || err)); }
+        finally { oynat.disabled = false; oynat.textContent = "▶"; }
+      });
+      kart.append(el("b", {}, el("span", { text: (ad || o.value).replace(/\s*\(.*\)$/, "") }), oynat), el("small", { text: [(ad || "").match(/\((.*)\)/)?.[1], kaynak].filter(Boolean).join(" · ") || o.value }));
+      const sec = () => { if (!duzenler) return; $("agSes").value = o.value; $("agSes").dispatchEvent(new Event("change", { bubbles: true })); };
+      kart.addEventListener("click", sec);
+      kart.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sec(); } });
+      return kart;
+    }));
+  }
+  $("agSes").addEventListener("change", sesKartlariCiz);
   $("agForm").addEventListener("input", () => { testRozetiYenile(); modelBilgisi(); });
   $("agForm").addEventListener("change", testRozetiYenile);
 
