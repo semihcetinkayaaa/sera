@@ -45,12 +45,14 @@ import asterisk_sip
 import bilgi
 import cagri_log
 import kalite
-import kaynaklar
 import kanallar
+import kaynaklar
 import mcp_yonetimi
 import metrikler
 import skiller
 import slack_kanali
+import teams_kanali
+import yazisma
 from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
 from analiz import webhooka_gonder
 from bot import anahtarlari_kontrol_et, ayar, run_bot
@@ -116,9 +118,8 @@ async def yasam(app: FastAPI):
             ses_baglandi=lambda gid: bool(CANLI.get(gid, {}).get("ws_baglandi")),
         )
     )
-    slack_kanali.kur(
-        slack_kanali.Geri(agent_hazirla=slack_agenti, araclar=slack_araclari, talimat=slack_talimati)
-    )
+    # Yazılı kanallar (Slack, Teams) aynı agent hazırlığını kullanır
+    yazisma.kur(yazisma.Geri(agent_hazirla=slack_agenti, araclar=slack_araclari, talimat=slack_talimati))
     slack_kanali.eslestir_arkada()
     yield
     await asterisk_sip.ARI.durdur()
@@ -189,6 +190,7 @@ app.include_router(skiller.yonlendirici)
 app.include_router(kanallar.yonlendirici)
 app.include_router(kaynaklar.yonlendirici)
 app.include_router(asterisk_sip.yonlendirici)
+app.include_router(teams_kanali.yonlendirici)
 app.include_router(metrikler.yonlendirici)
 
 
@@ -693,7 +695,11 @@ async def arama_listesi(
 
 @app.get("/api/v1/aramalar/{gid}")
 async def arama_durumu(
-    gid: str, dokum: bool = False, log: bool = False, k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
+    gid: str,
+    dokum: bool = False,
+    log: bool = False,
+    k: Kimlik = Depends(kimlik),
+    s: AsyncSession = Depends(oturum_al),
 ) -> dict[str, Any]:
     if not (a := await s.get(Arama, gid)):
         raise HTTPException(status_code=404, detail="Arama bulunamadı")
@@ -717,9 +723,7 @@ async def kalite_analizi(
     agent = None
     if a.agent_id and a.agent_surum:
         surum = await s.scalar(
-            select(AgentSurumu).where(
-                AgentSurumu.agent_id == a.agent_id, AgentSurumu.surum == a.agent_surum
-            )
+            select(AgentSurumu).where(AgentSurumu.agent_id == a.agent_id, AgentSurumu.surum == a.agent_surum)
         )
         if surum:
             ic = surum.icerik or {}
@@ -727,11 +731,17 @@ async def kalite_analizi(
                 "kisilik": (ic.get("kisilik") or "")[:4000]
             }
     try:
-        sonuc, bilgi_ = await kalite.analiz_et(kalite.girdi_hazirla(gorunum(a, dokum=True), a.teknik_log, agent))
+        sonuc, bilgi_ = await kalite.analiz_et(
+            kalite.girdi_hazirla(gorunum(a, dokum=True), a.teknik_log, agent)
+        )
     except Exception as e:
         logger.error("Kalite analizi başarısız {}: {}", gid[:8], e)
         raise HTTPException(status_code=502, detail=f"Analiz yapılamadı: {str(e)[:200]}") from e
-    a.kalite = sonuc.model_dump() | bilgi_ | {"zaman": iso(simdi()), "isteyen": k.kullanici.ad if k.kullanici else "API"}
+    a.kalite = (
+        sonuc.model_dump()
+        | bilgi_
+        | {"zaman": iso(simdi()), "isteyen": k.kullanici.ad if k.kullanici else "API"}
+    )
     await s.commit()
     logger.info("🔍 Kalite analizi {}: puan {}, {} sorun", gid[:8], sonuc.puan, len(sonuc.sorunlar))
     return a.kalite
@@ -745,7 +755,7 @@ async def ozet(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
     gercek = Arama.kaynak != "test"
     aktif = await s.scalar(select(func.count()).where(Arama.durum != "bitti", gercek))
     tumu = list(await s.scalars(select(Arama).where(Arama.olusturma >= otuz_gun, gercek)))
-    son = [a for a in tumu if a.kaynak != "slack"]  # arama sayıları: Slack yazışmaları hariç
+    son = [a for a in tumu if a.kaynak not in ("slack", "teams")]  # arama sayıları: yazışmalar hariç
     bugunku = [a for a in son if utc(a.olusturma) >= bugun]
     bugun_tumu = [a for a in tumu if utc(a.olusturma) >= bugun]
 

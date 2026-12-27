@@ -783,7 +783,7 @@
           <form class="icerik" id="knForm" autocomplete="off" style="display:grid;gap:12px">
             <div class="mcp-ust">
               <div><label for="knTur">Kanal türü</label>
-                <select id="knTur"><option value="twilio">Telefon — Twilio</option><option value="sip">Telefon — SIP trunk (operatör)</option><option value="slack">Slack — SERA ile yazışma</option></select></div>
+                <select id="knTur"><option value="twilio">Telefon — Twilio</option><option value="sip">Telefon — SIP trunk (operatör)</option><option value="slack">Slack — SERA ile yazışma</option><option value="teams">Microsoft Teams — SERA ile yazışma</option></select></div>
               <div><label for="knAd">Ad</label><input id="knAd" required minlength="2" maxlength="80" placeholder="ör. Twilio — ABD hattı"></div>
             </div>
             <div id="knSipAlan" class="gizli" style="display:grid;gap:12px">
@@ -872,6 +872,38 @@ settings:
                   <p class="yardim">SERA yalnızca bu kanallarda cevap verir. Kanal adı (#ops) ya da kimliği (C0123…).</p></div>
                 <div><label for="knSlackKisiler">İzinli kişiler (satır başına bir tane)</label><textarea id="knSlackKisiler" rows="3" placeholder="ad@sirket.com"></textarea>
                   <p class="yardim">E-posta ya da Slack kimliği (U0123…). Boşsa izinli kanallardaki herkes yazabilir; özel mesaj (DM) yalnızca listedekilere açıktır.</p></div>
+              </div>
+            </div>
+            <div id="knTeamsAlan" class="gizli" style="display:grid;gap:12px">
+              <p class="yardim" style="margin:0">Teams'te SERA'ya <b>özel sohbetten</b> yazan ya da kanalda <b>@SERA</b> diye etiketleyen izinli kişilere seçilen agent cevap verir; kanalda konuşma gönderinin yanıtlarında sürer. Mesajları Microsoft SERA'ya gönderir: SERA'nın <b>HTTPS</b> adresi dışarıdan erişilebilir olmalı.</p>
+              <details><summary style="cursor:pointer">Azure'da bot nasıl oluşturulur? (bir kez, Teams olmadan da test edilir)</summary>
+                <ol class="yardim" style="margin:8px 0 0 18px;padding:0;display:grid;gap:4px">
+                  <li><b>portal.azure.com</b> → <b>Kaynak oluştur</b> → <b>Azure Bot</b>. Fiyatlandırma: <b>F0 (ücretsiz)</b>. Uygulama türü: <b>Tek Kiracılı (Single Tenant)</b>, oluşturma türü: <b>Yeni Microsoft Uygulama Kimliği oluştur</b>.</li>
+                  <li>Kaynak açılınca <b>Yapılandırma (Configuration)</b>: <b>Microsoft Uygulama Kimliği</b> ve <b>Uygulama Kiracı Kimliği</b>'ni buraya kopyala.</li>
+                  <li>Aynı sayfada <b>Parolayı yönet</b> → <b>Sertifikalar ve gizli diziler</b> → <b>Yeni istemci gizli dizisi</b>; çıkan <b>Değer (Value)</b>'i buraya yapıştır (yalnızca bir kez görünür).</li>
+                  <li>Kanalı kaydet; aşağıda çıkan <b>Mesaj adresi</b>'ni Azure'da <b>Mesajlaşma uç noktası (Messaging endpoint)</b> alanına yapıştır ve uygula.</li>
+                  <li>Teams olmadan deneme: aşağıda <b>Web Chat testine cevap ver</b>'i aç, Azure'da <b>Web Sohbetinde Test Et</b>'e yaz.</li>
+                  <li>Teams için: Azure'da <b>Kanallar</b> → <b>Microsoft Teams</b>'i aç; buradaki <b>Teams paketini indir</b> ile inen zip'i Teams yöneticisi <b>Teams yönetim merkezi → Uygulamaları yönet → Yükle</b> ile kuruma yükler.</li>
+                </ol>
+              </details>
+              <div class="mcp-ust">
+                <div><label for="knTeamsApp">Uygulama (istemci) kimliği</label><input id="knTeamsApp" maxlength="36" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000"></div>
+                <div><label for="knTeamsTenant">Dizin (kiracı) kimliği</label><input id="knTeamsTenant" maxlength="36" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000"></div>
+              </div>
+              <div class="mcp-ust">
+                <div><label for="knTeamsSifre">İstemci gizli dizisi (secret değeri)</label><input id="knTeamsSifre" type="password" autocomplete="new-password" maxlength="300" spellcheck="false"></div>
+                <div><label for="knTeamsAgent">Cevap verecek agent</label><select id="knTeamsAgent"></select></div>
+              </div>
+              <div class="mcp-ust">
+                <div><label for="knTeamsKanallar">İzinli ekipler / kanallar / grup sohbetleri (satır başına bir tane)</label><textarea id="knTeamsKanallar" rows="3" placeholder="19:abc…@thread.tacv2"></textarea>
+                  <p class="yardim">Teams'te kanalın ⋯ menüsü → <b>Kanal bağlantısını al</b>; bağlantıdaki <b>19:…@thread…</b> kısmı (ekibin genel kanalı = tüm ekip) ya da ekibin grup kimliği (GUID).</p></div>
+                <div><label for="knTeamsKisiler">İzinli kişiler (satır başına bir tane)</label><textarea id="knTeamsKisiler" rows="3" placeholder="ad@sirket.com"></textarea>
+                  <p class="yardim">E-posta ya da Entra nesne kimliği. Boşsa izinli kanallardaki herkes yazabilir; özel sohbet yalnızca listedekilere açıktır.</p></div>
+              </div>
+              <label class="onay" style="margin:0"><input type="checkbox" id="knTeamsWeb"> Azure'daki <b>Web Sohbetinde Test Et</b> mesajlarına cevap ver (kurulum denemesi; bitince kapatın)</label>
+              <div id="knTeamsAdresKap" class="gizli" style="display:grid;gap:6px">
+                <label for="knTeamsAdres">Mesaj adresi (Azure'da Messaging endpoint)</label>
+                <div style="display:flex;gap:8px"><input id="knTeamsAdres" readonly spellcheck="false" style="flex:1"><button type="button" class="ikincil" id="knTeamsKopyala">Kopyala</button><button type="button" class="ikincil" id="knTeamsPaket">Teams paketini indir</button></div>
               </div>
             </div>
             <div class="mcp-ust" id="knTwilioAlan">
@@ -1204,7 +1236,7 @@ settings:
     bilgi: ["Bilgi tabanı", "Agent'ların aradığı belgeler ve sayfalar."],
     skiller: ["Skiller", "Agent'lara eklenen hazır talimat paketleri."],
     mcp: ["Araçlar (MCP)", "Agent'ların kullandığı araç sunucuları."],
-    kanallar: ["Kanallar", "Telefon (Twilio, SIP trunk) ve Slack bağlantıları."],
+    kanallar: ["Kanallar", "Telefon (Twilio, SIP trunk), Slack ve Microsoft Teams bağlantıları."],
     kaynaklar: ["YZ kaynakları", "Ses, konuşma tanıma ve dil modeli sağlayıcıları; katalog, ses denemesi ve telaffuz sözlüğü."],
     kullanicilar: ["Kullanıcılar", "Panel hesapları ve yetkileri."],
   };
@@ -2099,7 +2131,7 @@ settings:
   const KN_DURUM = { bagli: ["Bağlı", "r-ok"], hata: ["Sorun var", "r-bad"], bilinmiyor: ["Denenmedi", ""] };
   async function kanalSeciminiYenile() {
     let v; try { v = await api("/api/v1/kanallar"); } catch { return; }
-    const aktifler = v.kanallar.filter((k) => k.aktif && k.tur !== "slack"), sec = $("kanalSec"), onceki = sec.value;
+    const aktifler = v.kanallar.filter((k) => k.aktif && (k.tur === "twilio" || k.tur === "sip")), sec = $("kanalSec"), onceki = sec.value;
     sec.replaceChildren(el("option", { value: "", text: aktifler.length ? "— Kanal seçin —" : "Aktif kanal yok (Kanallar sekmesi)" }),
       ...aktifler.map((k) => el("option", { value: k.id, text: k.ad + " · " + k.numara + " · #" + k.id })));
     if (aktifler.some((k) => String(k.id) === onceki)) sec.value = onceki;
@@ -2114,9 +2146,9 @@ settings:
   function knListesiCiz(seciliId) {
     $("knListe").replaceChildren(...kanalListesi.map((k) => {
       const b = el("button", { type: "button", class: "ag-oge" + (k.id === seciliId ? " secili" : "") + (k.aktif ? "" : " kapali") },
-        el("b", {}, el("span", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "nokta " + k.durum }), "☎️ " + k.ad),
+        el("b", {}, el("span", { style: "display:flex;gap:8px;align-items:center" }, el("span", { class: "nokta " + k.durum }), (k.tur === "slack" || k.tur === "teams" ? "💬 " : "☎️ ") + k.ad),
           !k.aktif ? el("span", { class: "rozet", text: "Kapalı" }) : null),
-        el("small", { text: "#" + k.id + " · " + (k.tur === "slack" ? "Slack · " + ({ bagli: "bağlı", hata: "bağlantı hatası", baglaniyor: "bağlanıyor", kapali: "bağlı değil" }[k.slack && k.slack.baglanti] || "") : (k.tur === "sip" ? "SIP trunk · " + ((k.sip && k.sip.sunucu) || "") : "Telefon — Twilio") + " · " + k.numara) }),
+        el("small", { text: "#" + k.id + " · " + (k.tur === "teams" ? "Microsoft Teams" + (k.teams && k.teams.web_chat ? " · Web Chat testi açık" : "") : k.tur === "slack" ? "Slack · " + ({ bagli: "bağlı", hata: "bağlantı hatası", baglaniyor: "bağlanıyor", kapali: "bağlı değil" }[k.slack && k.slack.baglanti] || "") : (k.tur === "sip" ? "SIP trunk · " + ((k.sip && k.sip.sunucu) || "") : "Telefon — Twilio") + " · " + k.numara) }),
         el("small", { text: k.arama_sayisi + " arama" + (k.son_test ? " · test " + tarihSaat(k.son_test) : "") }));
       b.addEventListener("click", () => { knListesiCiz(k.id); knAc(k.id); });
       return b;
@@ -2130,7 +2162,7 @@ settings:
   }
   function knFormu(k) {
     knSecili = k; const yeni = !k, duzenler = yonetici();
-    $("knBaslik").textContent = yeni ? "Yeni kanal" : (k.tur === "slack" ? "💬 " : "☎️ ") + k.ad + "  #" + k.id;
+    $("knBaslik").textContent = yeni ? "Yeni kanal" : (k.tur === "slack" || k.tur === "teams" ? "💬 " : "☎️ ") + k.ad + "  #" + k.id;
     const [durumAd, durumSinif] = KN_DURUM[(k && k.durum) || "bilinmiyor"] || [k && k.durum, ""];
     $("knRozetler").replaceChildren(...(yeni ? [] : [
       el("span", { class: "rozet " + durumSinif, text: durumAd }),
@@ -2157,6 +2189,15 @@ settings:
       ...agentlar.filter((a) => a.aktif || a.id === sl.agent_id).map((a) => el("option", { value: a.id, text: a.ad + " · #" + a.id })));
     $("knSlackAgent").value = sl.agent_id || "";
     $("knSlackKanallar").value = (sl.izinli_kanallar || []).join("\n"); $("knSlackKisiler").value = (sl.izinli_kisiler || []).join("\n");
+    const tm = (k && k.teams) || {};
+    $("knTeamsApp").value = tm.app_id || ""; $("knTeamsTenant").value = tm.tenant_id || ""; $("knTeamsSifre").value = "";
+    $("knTeamsSifre").placeholder = tm.sifre_maskeli ? "Kayıtlı: " + tm.sifre_maskeli + " (değiştirmek için yazın)" : "Secret'ın Değer (Value) alanı";
+    $("knTeamsAgent").replaceChildren(el("option", { value: "", text: "— Agent seçin —" }),
+      ...agentlar.filter((a) => a.aktif || a.id === tm.agent_id).map((a) => el("option", { value: a.id, text: a.ad + " · #" + a.id })));
+    $("knTeamsAgent").value = tm.agent_id || "";
+    $("knTeamsKanallar").value = (tm.izinli_kanallar || []).join("\n"); $("knTeamsKisiler").value = (tm.izinli_kisiler || []).join("\n");
+    $("knTeamsWeb").checked = !!tm.web_chat;
+    $("knTeamsAdres").value = tm.mesaj_adresi || ""; goster($("knTeamsAdresKap"), !!tm.mesaj_adresi);
     for (const e of $("knForm").querySelectorAll("input, select, textarea")) e.disabled = !duzenler;
     $("knTur").disabled = !duzenler || !yeni; // tür sonradan değiştirilemez
     knTurAlanlari();
@@ -2166,12 +2207,15 @@ settings:
     knDurumCiz(k);
   }
   function knTurAlanlari() {
-    const tur = $("knTur").value, sip = tur === "sip", slack = tur === "slack", twilio = tur === "twilio", yeni = !knSecili;
+    const tur = $("knTur").value, sip = tur === "sip", slack = tur === "slack", teams = tur === "teams", twilio = tur === "twilio", yeni = !knSecili;
+    const yazili = slack || teams;
     goster($("knSipAlan"), sip); goster($("knTwilioAlan"), twilio); goster($("knTelesekreterKap"), twilio);
-    goster($("knSlackAlan"), slack); goster($("knNumaraKap").closest(".mcp-ust"), !slack); goster($("knFiyatKap"), !slack);
-    $("knSid").required = twilio; $("knToken").required = twilio && yeni; $("knSunucu").required = sip; $("knNumara").required = !slack;
+    goster($("knSlackAlan"), slack); goster($("knTeamsAlan"), teams); goster($("knNumaraKap").closest(".mcp-ust"), !yazili); goster($("knFiyatKap"), !yazili);
+    $("knSid").required = twilio; $("knToken").required = twilio && yeni; $("knSunucu").required = sip; $("knNumara").required = !yazili;
     $("knSlackBot").required = slack && yeni; $("knSlackApp").required = slack && yeni; $("knSlackAgent").required = slack;
+    $("knTeamsApp").required = teams; $("knTeamsTenant").required = teams; $("knTeamsSifre").required = teams && yeni; $("knTeamsAgent").required = teams;
     if (slack) { $("knAd").placeholder = "ör. Slack — ops ekibi"; return; }
+    if (teams) { $("knAd").placeholder = "ör. Teams — ops ekibi"; return; }
     $("knNumaraEtiket").textContent = sip ? "Arayan numara (operatörün verdiği numara)" : "Arayan numara (Twilio numaranız)";
     $("knNumara").placeholder = sip ? "+908502001122" : "+12025550123";
     $("knAd").placeholder = sip ? "ör. Operatör SIP hattı" : "ör. Twilio — ABD hattı";
@@ -2181,6 +2225,12 @@ settings:
     const durum = [], cipler = [];
     if (k && k.hata) durum.push(el("div", { class: "hata-serit", text: "Son test: " + k.hata }));
     const b = k && k.bilgi;
+    if (k && k.tur === "teams") {
+      durum.push(el("div", { class: "yardim", text: (k.durum === "bagli" ? "Microsoft girişi çalışıyor (uygulama kimliği, kiracı ve secret doğru)." : "Microsoft girişi denenmedi ya da başarısız.") + (k.son_test ? " · son test " + tarihSaat(k.son_test) : "") }));
+      if (k.arama_sayisi) durum.push(el("div", { class: "yardim", text: "Bu kanaldaki yazışma: " + k.arama_sayisi }));
+      $("knNumaralar").replaceChildren(); $("knDurum").replaceChildren(...durum);
+      return;
+    }
     if (k && k.tur === "slack") {
       const sl = k.slack || {}, parca = [];
       if (b && b.takim) parca.push("Workspace: " + b.takim + (b.bot_adi ? " · @" + b.bot_adi : ""));
@@ -2225,6 +2275,10 @@ settings:
     if (ortak.tur === "slack") return { tur: "slack", ad: ortak.ad, aktif: ortak.aktif,
       slack_bot_token: $("knSlackBot").value.trim() || null, slack_app_token: $("knSlackApp").value.trim() || null,
       agent_id: Number($("knSlackAgent").value) || null, izinli_kanallar: satirlar("knSlackKanallar"), izinli_kisiler: satirlar("knSlackKisiler") };
+    if (ortak.tur === "teams") return { tur: "teams", ad: ortak.ad, aktif: ortak.aktif,
+      teams_app_id: $("knTeamsApp").value.trim(), teams_tenant_id: $("knTeamsTenant").value.trim(),
+      teams_sifre: $("knTeamsSifre").value.trim() || null, teams_web_chat: $("knTeamsWeb").checked,
+      agent_id: Number($("knTeamsAgent").value) || null, izinli_kanallar: satirlar("knTeamsKanallar"), izinli_kisiler: satirlar("knTeamsKisiler") };
     if (ortak.tur === "sip") return { ...ortak,
       sunucu: $("knSunucu").value.trim(), port: Number($("knPort").value) || 5060, tasima: $("knTasima").value,
       kullanici: $("knKullanici").value.trim() || null, sifre: $("knSifre").value || null, sifre_sil: $("knSifreSil").checked,
@@ -2233,6 +2287,7 @@ settings:
     return { ...ortak, account_sid: $("knSid").value.trim(), auth_token: $("knToken").value.trim() || null, telesekreter: $("knTelesekreter").checked };
   }
   function knSonucMesaji(k) {
+    if (k.durum === "bagli" && k.tur === "teams") return hataYaz($("knBilgi"), "Kaydedildi; Microsoft girişi çalışıyor. Şimdi Mesaj adresini Azure Bot'ta Messaging endpoint alanına yapıştırın.");
     if (k.durum === "bagli") return hataYaz($("knBilgi"), k.tur === "slack" ? "Kaydedildi; Slack token'ları geçerli. Bağlantı birkaç saniye içinde kurulur (Bağlantıyı test et ile kontrol edin)." : k.tur === "sip" ? "Kaydedildi; operatör bağlantısı çalışıyor." : "Kaydedildi; Twilio bağlantısı başarılı, " + k.numara + " bu hesapta.");
     if (k.durum === "hata") return hataYaz($("knHata"), "Kaydedildi ama test başarısız: " + (k.hata || ""));
     hataYaz($("knBilgi"), "Kaydedildi.");
@@ -2258,7 +2313,8 @@ settings:
     try {
       const k = await api("/api/v1/kanallar/" + knSecili.id + "/test", { method: "POST" });
       await knYenile(k.id);
-      if (k.durum === "bagli") hataYaz($("knBilgi"), k.tur === "slack" ? "Bağlantı başarılı: " + (k.bilgi.takim || "Slack") + " workspace'inde @" + (k.bilgi.bot_adi || "SERA") + "." : k.tur === "sip" ? "Bağlantı başarılı: operatöre " + (k.bilgi.kayit ? "kayıtlı (" + k.bilgi.kayit + ")" : "erişiliyor") + "." : "Bağlantı başarılı: " + k.bilgi.hesap_adi + ", " + k.numara + " bu hesapta.");
+      if (k.durum === "bagli" && k.tur === "teams") hataYaz($("knBilgi"), "Bağlantı başarılı: Microsoft girişi çalışıyor.");
+      else if (k.durum === "bagli") hataYaz($("knBilgi"), k.tur === "slack" ? "Bağlantı başarılı: " + (k.bilgi.takim || "Slack") + " workspace'inde @" + (k.bilgi.bot_adi || "SERA") + "." : k.tur === "sip" ? "Bağlantı başarılı: operatöre " + (k.bilgi.kayit ? "kayıtlı (" + k.bilgi.kayit + ")" : "erişiliyor") + "." : "Bağlantı başarılı: " + k.bilgi.hesap_adi + ", " + k.numara + " bu hesapta.");
       else hataYaz($("knHata"), "Test başarısız: " + (k.hata || ""));
     } catch (err) { hataYaz($("knHata"), err.message); }
     finally { btn.disabled = false; btn.textContent = "Bağlantıyı test et"; }
@@ -2268,6 +2324,22 @@ settings:
     if (!confirm(knSecili.ad + " (#" + knSecili.id + ") silinsin mi? Bu kanal_id'yi gönderen n8n / Purpleline aramaları hata alır.")) return;
     try { await api("/api/v1/kanallar/" + knSecili.id, { method: "DELETE" }); knSecili = null; await knYenile(); kanalSeciminiYenile(); }
     catch (err) { hataYaz($("knHata"), err.message); }
+  });
+
+  $("knTeamsKopyala").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("knTeamsAdres").value); hataYaz($("knBilgi"), "Mesaj adresi kopyalandı."); }
+    catch { $("knTeamsAdres").select(); }
+  });
+  $("knTeamsPaket").addEventListener("click", async () => {
+    if (!knSecili) return;
+    hataYaz($("knHata"), "");
+    try {
+      const r = await fetch("/api/v1/kanallar/" + knSecili.id + "/teams-paketi", { credentials: "same-origin" });
+      if (!r.ok) { const g = await r.json().catch(() => ({})); throw new Error(g.detail || "Paket indirilemedi (" + r.status + ")"); }
+      const a = el("a", { href: URL.createObjectURL(await r.blob()), download: "sera-teams-" + knSecili.id + ".zip" });
+      document.body.append(a); a.click(); a.remove();
+      hataYaz($("knBilgi"), "Paket indirildi: Teams yöneticisi bunu Teams yönetim merkezinden yükler.");
+    } catch (err) { hataYaz($("knHata"), err.message); }
   });
 
   // ------------------------------------------------ YZ kaynakları

@@ -1,4 +1,5 @@
-"""Kanallar: SERA'nın görüşme yaptığı dış hatlar. Türler: telefon — Twilio, telefon — SIP trunk (Asterisk).
+"""Kanallar: SERA'nın görüşme yaptığı dış hatlar. Türler: telefon — Twilio, telefon — SIP trunk (Asterisk),
+yazışma — Slack, yazışma — Microsoft Teams.
 
 Twilio hesabı (Account SID + Auth Token) ve arayan numara panelden eklenir; Auth Token veritabanında
 şifreli tutulur (mcp_yonetimi ile aynı anahtar: SERA_GIZLI_ANAHTAR). Varsayılan kanal yoktur: her arama
@@ -14,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, select
@@ -202,6 +203,12 @@ async def baglanti_testi(k: Kanal) -> None:
         await slack_kanali.baglanti_testi(k)
         logger.info("Kanal {} testi: {}", k.ad, k.durum)
         return
+    if k.tur == "teams":
+        import teams_kanali
+
+        await teams_kanali.baglanti_testi(k)
+        logger.info("Kanal {} testi: {}", k.ad, k.durum)
+        return
     if k.tur == "sip":
         import asterisk_sip
 
@@ -239,9 +246,14 @@ async def baglanti_testi(k: Kanal) -> None:
 
 
 TELEFON_TURLERI = ("twilio", "sip")
-KANAL_TURLERI = (*TELEFON_TURLERI, "slack")
+YAZILI_TURLER = ("slack", "teams")
+KANAL_TURLERI = (*TELEFON_TURLERI, *YAZILI_TURLER)
 SLACK_ALANLARI = ("agent_id", "izinli_kanallar", "izinli_kisiler")
+TEAMS_ALANLARI = ("app_id", "tenant_id", "agent_id", "izinli_kanallar", "izinli_kisiler", "web_chat")
 _SLACK_HEDEF = re.compile(r"^(#?[a-z0-9._-]{1,80}|[CGUW][A-Z0-9]{6,20}|[^@\s]{1,64}@[^@\s]{1,190})$")
+_GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_TEAMS_KANAL = re.compile(r"^19:[^\s;@]{1,200}@thread\.[a-z0-9]{1,20}$", re.I)
+_EPOSTA = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}$")
 SIP_ALANLARI = ("sunucu", "port", "tasima", "kullanici", "kayit", "from_kullanici", "numara_bicimi", "codec")
 _HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
 _SIP_KULLANICI = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
@@ -249,7 +261,7 @@ _SIP_KULLANICI = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 
 class KanalGirdi(BaseModel):
     ad: str = Field(min_length=2, max_length=80)
-    tur: Literal["twilio", "sip", "slack"] = "twilio"
+    tur: Literal["twilio", "sip", "slack", "teams"] = "twilio"
     numara: str | None = None
     calma_sn: int = Field(default=30, ge=10, le=60)
     dakika_fiyati: float | None = Field(default=None, ge=0, le=5)
@@ -278,12 +290,22 @@ class KanalGirdi(BaseModel):
     slack_app_token: str | None = Field(
         default=None, max_length=300, description="xapp-…; boş: kayıtlı korunur"
     )
-    agent_id: int | None = Field(default=None, description="Slack'te cevap verecek agent")
+    # Teams (Azure Bot, tek kiracılı)
+    teams_app_id: str | None = Field(default=None, description="Uygulama (istemci) kimliği")
+    teams_tenant_id: str | None = Field(default=None, description="Dizin (kiracı) kimliği")
+    teams_sifre: str | None = Field(
+        default=None, max_length=300, description="İstemci secret'ı; boş: korunur"
+    )
+    teams_web_chat: bool = Field(
+        default=False, description="Azure 'Web Sohbetinde Test Et' mesajlarına cevap"
+    )
+    # Slack ve Teams
+    agent_id: int | None = Field(default=None, description="Slack / Teams'te cevap verecek agent")
     izinli_kanallar: list[str] = Field(
-        default_factory=list, max_length=50, description="#ad ya da C… kimliği"
+        default_factory=list, max_length=50, description="Slack: #ad ya da C…; Teams: 19:… ya da ekip kimliği"
     )
     izinli_kisiler: list[str] = Field(
-        default_factory=list, max_length=200, description="e-posta ya da U… kimliği"
+        default_factory=list, max_length=200, description="e-posta; Slack: U…, Teams: Entra nesne kimliği"
     )
 
     @field_validator("slack_bot_token", "slack_app_token")
@@ -299,17 +321,31 @@ class KanalGirdi(BaseModel):
 
     @field_validator("izinli_kanallar", "izinli_kisiler")
     @classmethod
-    def _slack_liste(cls, v: list[str]) -> list[str]:
+    def _liste(cls, v: list[str]) -> list[str]:
+        from urllib.parse import unquote
+
         temiz = []
         for x in v:
-            x = x.strip()
-            if not x:
-                continue
-            if not _SLACK_HEDEF.match(x):
-                raise ValueError(f"Geçersiz Slack kanalı/kişisi: {x[:40]}")
-            if x not in temiz:
+            x = unquote(x.strip())  # Teams bağlantısından kopyalanan kimlik %3a / %40 içerir
+            if x and x not in temiz:
                 temiz.append(x)
         return temiz
+
+    @field_validator("teams_app_id", "teams_tenant_id")
+    @classmethod
+    def _teams_guid(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if v and not _GUID.match(v):
+            raise ValueError("Kimlik GUID biçiminde olmalı (ör. 00000000-0000-0000-0000-000000000000)")
+        return v.lower() or None
+
+    @field_validator("teams_sifre")
+    @classmethod
+    def _teams_sifre(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if v and any(c.isspace() for c in v):
+            raise ValueError("Secret boşluk içeremez")
+        return v or None
 
     @field_validator("ad")
     @classmethod
@@ -346,6 +382,21 @@ class KanalGirdi(BaseModel):
         if self.tur == "slack":
             if not self.agent_id:
                 raise ValueError("Slack kanalı için cevap verecek agent seçilmeli")
+            for x in self.izinli_kanallar + self.izinli_kisiler:
+                if not _SLACK_HEDEF.match(x):
+                    raise ValueError(f"Geçersiz Slack kanalı/kişisi: {x[:40]}")
+            return self
+        if self.tur == "teams":
+            if not self.agent_id:
+                raise ValueError("Teams kanalı için cevap verecek agent seçilmeli")
+            if not (self.teams_app_id and self.teams_tenant_id):
+                raise ValueError("Teams için uygulama (istemci) kimliği ve dizin (kiracı) kimliği gerekli")
+            for x in self.izinli_kanallar:
+                if not (_TEAMS_KANAL.match(x) or _GUID.match(x)):
+                    raise ValueError(f"Geçersiz Teams ekip/kanal kimliği (19:…@thread… ya da GUID): {x[:40]}")
+            for x in self.izinli_kisiler:
+                if not (_EPOSTA.match(x) or _GUID.match(x)):
+                    raise ValueError(f"Geçersiz Teams kişisi (e-posta ya da Entra nesne kimliği): {x[:40]}")
             return self
         if not self.numara:
             raise ValueError("Telefon kanalı için arayan numara gerekli")
@@ -393,6 +444,15 @@ class KanalGirdi(BaseModel):
 def _ayarlar(g: KanalGirdi) -> dict[str, Any]:
     if g.tur == "slack":
         return {x: getattr(g, x) for x in SLACK_ALANLARI}
+    if g.tur == "teams":
+        return {
+            "app_id": g.teams_app_id,
+            "tenant_id": g.teams_tenant_id,
+            "agent_id": g.agent_id,
+            "izinli_kanallar": g.izinli_kanallar,
+            "izinli_kisiler": g.izinli_kisiler,
+            "web_chat": g.teams_web_chat,
+        }
     ortak = {"numara": g.numara, "calma_sn": g.calma_sn, "dakika_fiyati": g.dakika_fiyati}
     if g.tur == "twilio":
         return ortak | {"account_sid": g.account_sid, "telesekreter": g.telesekreter}
@@ -418,12 +478,21 @@ def _gorunum(k: Kanal, kullanim: int = 0) -> dict[str, Any]:
             "baglanti": calisan.durum if calisan else "kapali",
             "baglanti_hatasi": calisan.hata if calisan else None,
         }
+    teams = None
+    if k.tur == "teams":
+        import teams_kanali
+
+        teams = {x: ay.get(x) for x in TEAMS_ALANLARI} | {
+            "sifre_maskeli": maske(teams_kanali.gizli_coz(k).get("sifre")),
+            "mesaj_adresi": teams_kanali.mesaj_adresi(k.id),
+        }
     return {
         "id": k.id,
         "ad": k.ad,
         "tur": k.tur,
         "sip": sip,
         "slack": slack,
+        "teams": teams,
         "account_sid": ay.get("account_sid"),
         "auth_token_maskeli": maske(coz(k.gizli)) if k.gizli and k.tur == "twilio" else None,
         "numara": ay.get("numara"),
@@ -490,10 +559,16 @@ async def kanal_ekle(
                 status_code=422, detail="Slack için Bot token (xoxb-) ve App token (xapp-) gerekli"
             )
         await _agent_var_mi(s, g.agent_id)
+    if g.tur == "teams":
+        if not g.teams_sifre:
+            raise HTTPException(status_code=422, detail="Teams için istemci secret'ı gerekli")
+        await _agent_var_mi(s, g.agent_id)
     await _ad_bos_mu(s, g.ad)
     gizli = (
         json.dumps({"bot": g.slack_bot_token, "app": g.slack_app_token})
         if g.tur == "slack"
+        else json.dumps({"sifre": g.teams_sifre})
+        if g.tur == "teams"
         else g.auth_token
         if g.tur == "twilio"
         else g.sifre
@@ -528,6 +603,9 @@ async def kanal_guncelle(
         mevcut = slack_kanali.gizli_coz(kn)
         yeni = {"bot": g.slack_bot_token or mevcut.get("bot"), "app": g.slack_app_token or mevcut.get("app")}
         yeni_gizli = json.dumps(yeni) if yeni != mevcut else None
+    elif g.tur == "teams":
+        await _agent_var_mi(s, g.agent_id)
+        yeni_gizli = json.dumps({"sifre": g.teams_sifre}) if g.teams_sifre else None
     else:
         yeni_gizli = g.auth_token if g.tur == "twilio" else g.sifre
     if yeni_gizli:
@@ -536,7 +614,7 @@ async def kanal_guncelle(
         kn.gizli = None
     kn.guncelleme = simdi()
     # Bağlantıyı etkileyen bir şey değiştiyse yeniden denenir
-    anahtarlar = ("account_sid", "numara", *SIP_ALANLARI, *SLACK_ALANLARI)
+    anahtarlar = ("account_sid", "numara", *SIP_ALANLARI, *SLACK_ALANLARI, *TEAMS_ALANLARI)
     if yeni_gizli or g.sifre_sil or any(eski.get(x) != kn.ayarlar.get(x) for x in anahtarlar):
         await baglanti_testi(kn)
     await s.commit()
@@ -564,6 +642,28 @@ async def kanal_sil(kid: int, k: Kimlik = Depends(yonetici), s: AsyncSession = D
     await s.commit()
     logger.info("Kanal silindi: {}", kn.ad)
     _slack_eslestir(kn)
+
+
+@yonlendirici.get("/kanallar/{kid}/teams-paketi")
+async def teams_paketi(
+    kid: int, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
+) -> Response:
+    """Teams yöneticisinin yükleyeceği uygulama paketi (zip)."""
+    import teams_kanali
+    from db import Agent
+
+    kn = await _getir(s, kid)
+    if kn.tur != "teams":
+        raise HTTPException(status_code=409, detail="Bu bir Teams kanalı değil")
+    if not os.getenv("SERA_PUBLIC_URL", "").startswith("https://"):
+        raise HTTPException(status_code=409, detail="SERA_PUBLIC_URL https:// ile başlamalı (Teams şartı)")
+    ag = await s.get(Agent, (kn.ayarlar or {}).get("agent_id") or 0)
+    veri = teams_kanali.uygulama_paketi(kn, (ag.isim if ag else None) or "SERA")
+    return Response(
+        content=veri,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="sera-teams-{kid}.zip"'},
+    )
 
 
 def _slack_eslestir(kn: Kanal) -> None:

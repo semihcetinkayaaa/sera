@@ -37,6 +37,10 @@ SLACK_MESAJ = Counter("sera_slack_mesaj", "Slack mesajları", ["kanal", "sonuc"]
 SLACK_SURE = Histogram(
     "sera_slack_cevap_suresi_saniye", "Slack mesajına cevap süresi", buckets=(1, 2, 4, 6, 10, 15, 20, 30, 60)
 )
+TEAMS_MESAJ = Counter("sera_teams_mesaj", "Teams mesajları", ["kanal", "sonuc"])
+TEAMS_SURE = Histogram(
+    "sera_teams_cevap_suresi_saniye", "Teams mesajına cevap süresi", buckets=(1, 2, 4, 6, 10, 15, 20, 30, 60)
+)
 BASLANGIC = Gauge("sera_baslangic_zamani_saniye", "SERA'nın açıldığı an (unix)")
 BASLANGIC.set(time.time())
 
@@ -86,6 +90,7 @@ def _kalem(ad: str) -> str:
         "denetim",
         "alt_agent",
         "slack",
+        "teams",
         "konusma_llm",
     ):
         if anahtar in ad:
@@ -111,13 +116,31 @@ def slack_mesaji(kanal: str, sonuc: str, sure: float | None = None) -> None:
 
 def slack_ozeti(ozet: dict | None) -> None:
     """Slack cevabının maliyeti, araçları ve guard olayları."""
+    yazili_ozet("slack", ozet)
+
+
+def yazili_mesaj(kaynak: str, kanal: str, sonuc: str, sure: float | None = None) -> None:
+    """Yazılı kanal (slack | teams) mesajı: sonuç sayacı ve cevap süresi."""
+    if kaynak == "slack":
+        slack_mesaji(kanal, sonuc, sure)
+        return
+    try:
+        TEAMS_MESAJ.labels(kanal[:60], sonuc).inc()
+        if sure is not None:
+            TEAMS_SURE.observe(sure)
+    except Exception:
+        pass
+
+
+def yazili_ozet(kaynak: str, ozet: dict | None) -> None:
+    """Yazılı kanal cevabının maliyeti, araçları ve guard olayları."""
     if not ozet:
         return
     try:
         if ozet.get("maliyet"):
-            MALIYET.labels("slack", "slack").inc(ozet["maliyet"])
+            MALIYET.labels(kaynak, kaynak).inc(ozet["maliyet"])
         for ad in ozet.get("araclar") or []:
-            ARAC.labels(str(ad)[:60], "slack").inc()
+            ARAC.labels(str(ad)[:60], kaynak).inc()
         for o in ozet.get("denetim") or []:
             GUARD.labels(
                 str(o.get("tur", "?")), str(o.get("aksiyon", "?"))[:20], str(o.get("yon", "?"))

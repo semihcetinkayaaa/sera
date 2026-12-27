@@ -14,11 +14,9 @@ import json
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-import anthropic
 from loguru import logger
 from slack_sdk.errors import SlackApiError
 from slack_sdk.socket_mode.aiohttp import SocketModeClient
@@ -28,11 +26,10 @@ from slack_sdk.web.async_client import AsyncWebClient
 from sqlalchemy import select
 
 import metrikler
-from db import Arama, Kanal, OturumYapici, simdi, utc
-from maliyet import claude_maliyeti
+import yazisma
+from db import Kanal, OturumYapici, simdi
 from mcp_yonetimi import coz
 
-TUR_SINIRI = 8  # bir mesaj için en fazla araç turu
 GECMIS_SINIRI = 40  # thread'den okunacak en fazla mesaj
 SLACK_NOTU = """
 
@@ -70,27 +67,7 @@ def gizli_coz(k: Kanal) -> dict[str, str]:
         return {}
 
 
-# ---------------------------------------------------------------- dışarıdan verilenler (server.py)
-
-
-@dataclass
-class Geri:
-    agent_hazirla: Callable[[int], Awaitable[dict[str, Any]]]  # agent_id → çalışma agent'ı (_mcp, _bilgi…)
-    araclar: Callable[[dict[str, Any], Any], Awaitable[list]]  # (agent, denetci) → FunctionSchema listesi
-    talimat: Callable[[dict[str, Any]], str]  # agent → sistem talimatı (kişilik + kurallar + skill'ler)
-
-
-GERI: Geri | None = None
-
-
-class _SessizLLM:
-    """Araç sarmalayıcıları bekleme cümlesini seslendirmek için llm.push_frame çağırır; Slack'te ses yok."""
-
-    async def push_frame(self, *a: Any, **k: Any) -> None:
-        return None
-
-    async def queue_frame(self, *a: Any, **k: Any) -> None:
-        return None
+Geri = yazisma.Geri  # server.py: slack_kanali.Geri(...) ile kurar
 
 
 # ---------------------------------------------------------------- bir Slack kanalının bağlantısı
@@ -310,169 +287,23 @@ class SlackBaglantisi:
     async def _calistir(
         self, anahtar: str, kanal: str, thread: str, ts: str, metin: str, dm: bool
     ) -> tuple[str, dict[str, Any]]:
-        from guardlar import Denetci, hazir_cumle
-
-        agent = await GERI.agent_hazirla(self.agent_id)
-        denetim: list[dict[str, Any]] = []
-        denetci = Denetci(agent.get("guardlar"), olay=denetim.append)
-        temiz, engel = await denetci.denetle(metin, "giris")
-        ozet: dict[str, Any] = {
-            "agent": agent,
-            "araclar": [],
-            "maliyet": 0.0,
-            "kalemler": {},
-            "denetim": denetim,
-        }
-        if engel:
-            return hazir_cumle(engel), ozet
-        semalar = await GERI.araclar(agent, denetci)
-        araclar = {f.name: f for f in semalar}
-        try:
-            tanimlar = [
-                {
-                    "name": f.name,
-                    "description": f.description or "",
-                    "input_schema": {
-                        "type": "object",
-                        "properties": f.properties or {},
-                        "required": f.required or [],
-                    },
-                }
-                for f in semalar
-            ]
-            mesajlar = await self._gecmis(kanal, thread, ts) + [{"role": "user", "content": temiz}]
-            if mesajlar[0]["role"] != "user":
-                mesajlar = [{"role": "user", "content": temiz}]
-            la = agent.get("llm") or {}
-            ozel_model = str(agent.get("model") or "").startswith("k")  # özel sunucu modeli: Slack şimdilik yalnızca Claude
-            istemci = anthropic.AsyncAnthropic()
-            sonuc = "Bu isteği tamamlayamadım (çok fazla adım). Daha dar bir soru sorar mısınız?"
-            if ozel_model:
-                sonuc = "Bu agent özel sunucu modeli kullanıyor; Slack'te şimdilik yalnızca Claude modelli agent'lar cevap verebilir."
-            for _ in range(0 if ozel_model else TUR_SINIRI):
-                y = await istemci.messages.create(
-                    model=agent["model"],
-                    max_tokens=int(la.get("max_token") or 2000),
-                    system=GERI.talimat(agent) + SLACK_NOTU,
-                    messages=mesajlar,
-                    **({"output_config": {"effort": la["efor"]}} if la.get("efor") else {}),
-                    **({"tools": tanimlar} if tanimlar else {}),
-                )
-                tutar = claude_maliyeti(
-                    agent["model"],
-                    y.usage.input_tokens,
-                    y.usage.output_tokens,
-                    getattr(y.usage, "cache_read_input_tokens", 0) or 0,
-                    getattr(y.usage, "cache_creation_input_tokens", 0) or 0,
-                )
-                if tutar:
-                    ozet["maliyet"] += tutar
-                    kalem = f"slack_llm ({agent['model']})"
-                    ozet["kalemler"][kalem] = round(ozet["kalemler"].get(kalem, 0.0) + tutar, 6)
-                if y.stop_reason == "refusal":
-                    sonuc = "Bu isteğe yardımcı olamam."
-                    break
-                cagrilar = [b for b in y.content if b.type == "tool_use"]
-                if not cagrilar:
-                    sonuc = "".join(b.text for b in y.content if b.type == "text").strip() or "(boş cevap)"
-                    break
-                mesajlar.append({"role": "assistant", "content": y.content})
-                sonuclar = []
-                for c in cagrilar:
-                    ozet["araclar"].append(c.name)
-                    sonuclar.append(
-                        {
-                            "type": "tool_result",
-                            "tool_use_id": c.id,
-                            "content": await _arac(araclar.get(c.name), c),
-                        }
-                    )
-                mesajlar.append({"role": "user", "content": sonuclar})
-        finally:
-            for f in semalar:
-                temizle = getattr(f.handler, "_pipecat_cleanup", None)
-                if temizle:
-                    try:
-                        await temizle()
-                    except Exception:
-                        pass
-        sonuc, engel = await denetci.denetle(sonuc, "cikis")
-        if engel:
-            sonuc = hazir_cumle(engel)
-        return sonuc, ozet
+        gecmis = await self._gecmis(kanal, thread, ts)
+        return await yazisma.yazili_cevap(self.agent_id, gecmis, metin, SLACK_NOTU, "slack_llm", "Slack")
 
     async def _kaydet(
         self, anahtar: str, kanal: str, dm: bool, soru: str, cevap: str, ozet: dict[str, Any]
     ) -> None:
         """Thread'in Geçmiş kaydını oluşturur ya da günceller (döküm, araçlar, maliyet, guard olayları)."""
-        agent = ozet["agent"]
-        async with OturumYapici() as s:
-            a = await s.get(Arama, self._gorusmeler.get(anahtar, "")) if anahtar in self._gorusmeler else None
-            if a is None:
-                a = Arama(
-                    kaynak="slack",
-                    tur="sohbet",
-                    telefon_maskeli=("Slack · DM" if dm else f"Slack · {kanal}")[:32],
-                    durum="bitti",
-                    arama_sonucu="cevaplandi",
-                    agent_id=agent.get("id"),
-                    agent_surum=agent.get("surum"),
-                    kanal_id=self.kanal_id,
-                    kanal_adi=self.ad,
-                    gorusme_baslangic=simdi(),
-                    dokum=[],
-                    kullanilan_araclar=[],
-                    denetim=[],
-                    maliyet={"para_birimi": "USD", "kalemler": {}, "toplam": 0.0},
-                )
-                s.add(a)
-                await s.flush()
-                self._gorusmeler[anahtar] = a.id
-            sn = round((simdi() - utc(a.gorusme_baslangic or simdi())).total_seconds(), 1)
-            ad = agent.get("ad")
-            a.dokum = [
-                *(a.dokum or []),
-                {"konusan": "Kullanıcı", "metin": soru, "sn": sn},
-                {"konusan": "SERA", "metin": cevap, "sn": sn, "agent": ad},
-            ]
-            a.kullanilan_araclar = sorted(set((a.kullanilan_araclar or []) + ozet["araclar"]))
-            a.denetim = (a.denetim or []) + ozet["denetim"]
-            m = dict(a.maliyet or {"para_birimi": "USD", "kalemler": {}, "toplam": 0.0})
-            kalemler = dict(m.get("kalemler") or {})
-            for k, v in ozet["kalemler"].items():
-                kalemler[k] = round(kalemler.get(k, 0.0) + v, 6)
-            m["kalemler"], m["toplam"] = kalemler, round(m.get("toplam", 0.0) + ozet["maliyet"], 6)
-            a.maliyet = m
-            a.sure_sn = int(sn)
-            a.bitis = simdi()
-            a.analiz = {"ozet": f"Slack yazışması ({len(a.dokum) // 2} mesaj): {soru[:150]}"}
-            await s.commit()
-
-
-async def _arac(f: Any, cagri: Any) -> str:
-    """Agent aracını (Pipecat FunctionSchema) telefon dışında çalıştırır."""
-    from types import SimpleNamespace
-
-    if not f or not f.handler:
-        return f"HATA: '{cagri.name}' aracı yok."
-    kutu: dict[str, Any] = {}
-
-    async def sonuc_al(sonuc: Any, *, properties: Any = None) -> None:
-        kutu["sonuc"] = sonuc
-
-    p = SimpleNamespace(
-        function_name=cagri.name,
-        tool_call_id=cagri.id,
-        arguments=dict(cagri.input or {}),
-        llm=_SessizLLM(),
-        context=None,
-        result_callback=sonuc_al,
-    )
-    try:
-        await f.handler(p)
-    except Exception as e:
-        return f"HATA: {type(e).__name__}: {e}"
-    return str(kutu.get("sonuc", "(sonuç yok)"))[:8000]
+        self._gorusmeler[anahtar] = await yazisma.gorusme_kaydet(
+            self._gorusmeler.get(anahtar),
+            kaynak="slack",
+            etiket="Slack · DM" if dm else f"Slack · {kanal}",
+            kanal_id=self.kanal_id,
+            kanal_adi=self.ad,
+            soru=soru,
+            cevap=cevap,
+            ozet=ozet,
+        )
 
 
 # ---------------------------------------------------------------- kanalları yönet
@@ -522,8 +353,7 @@ async def kapat() -> None:
 
 
 def kur(geri: Geri) -> None:
-    global GERI
-    GERI = geri
+    yazisma.kur(geri)
 
 
 async def baglanti_testi(k: Kanal) -> None:

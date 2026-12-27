@@ -13,6 +13,7 @@ dependencies = [
     "pipecat-ai[anthropic,azure,deepgram,google,mcp,runner,silero,webrtc]>=1.17.0,<2",
     "prometheus-client>=0.26.0",
     "psycopg[binary]>=3.2",
+    "pyjwt[crypto]>=2.10",
     "pypdf>=5",
     "python-docx>=1.1",
     "python-dotenv>=1.2.4",
