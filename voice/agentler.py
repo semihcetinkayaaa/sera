@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import kaynaklar
 from alt_agentler import AltAgentBaglantisi
 from db import Agent, AgentSurumu, McpSunucusu, oturum_al, simdi, utc
 from guardlar import AKSIYON_ADLARI, GUARD_TURLERI, GuardAyari, varsayilan_guardlar
@@ -102,6 +103,7 @@ ALANLAR = (
     "ses",
     "hiz",
     "stt",
+    "ses_yedek",
     "mcp_ops",
     "mcp_purpleline",
     "araclar",
@@ -133,6 +135,7 @@ def kod_varsayilani() -> dict[str, Any]:
         "ses": os.getenv("AZURE_SPEECH_VOICE") or "tr-TR-EmelNeural",
         "hiz": os.getenv("AZURE_SPEECH_HIZ") or None,
         "stt": "deepgram",
+        "ses_yedek": None,
         "mcp_ops": True,
         "mcp_purpleline": True,
         "araclar": None,
@@ -194,6 +197,7 @@ class AgentGirdi(BaseModel):
     ses: str = "tr-TR-EmelNeural"
     hiz: str | None = Field(default=None, max_length=10)
     stt: str = "deepgram"
+    ses_yedek: str | None = Field(default=None, max_length=120)
     mcp_ops: bool = True
     mcp_purpleline: bool = True
     araclar: list[str] | None = Field(default=None, max_length=100)
@@ -244,14 +248,23 @@ class AgentGirdi(BaseModel):
     @field_validator("ses")
     @classmethod
     def _ses(cls, v: str) -> str:
-        if v not in _SES_IDLERI:
+        # Yeni biçim: k<kaynak>:<ses> (kataloğa göre uçta doğrulanır); eski biçim: sabit liste
+        if v not in _SES_IDLERI and not kaynaklar.deger_coz(v):
             raise ValueError("Bilinmeyen ses")
+        return v
+
+    @field_validator("ses_yedek")
+    @classmethod
+    def _ses_yedek(cls, v: str | None) -> str | None:
+        v = v or None
+        if v and v not in _SES_IDLERI and not kaynaklar.deger_coz(v):
+            raise ValueError("Bilinmeyen yedek ses")
         return v
 
     @field_validator("stt")
     @classmethod
     def _stt(cls, v: str) -> str:
-        if v not in _STT_IDLERI:
+        if v not in _STT_IDLERI and not kaynaklar.deger_coz(v):
             raise ValueError("Bilinmeyen konuşma tanıma servisi")
         return v
 
@@ -314,14 +327,18 @@ async def _surum_kaydet(s: AsyncSession, a: Agent, k: Kimlik, not_: str | None) 
 
 
 @yonlendirici.get("/agent-secenekleri")
-async def secenekler(k: Kimlik = Depends(kimlik)) -> dict[str, Any]:
-    """Panel düzenleyicisi için: modeller, sesler ve salt okunur sistem kuralları."""
+async def secenekler(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)) -> dict[str, Any]:
+    """Panel düzenleyicisi için: modeller, sesler ve salt okunur sistem kuralları. Ses ve konuşma tanıma
+    seçenekleri YZ Kaynakları kataloğundan gelir (kaynak yoksa sabit liste)."""
     from maliyet import azure_tts_fiyati, deepgram_dakika_fiyati
+
+    katalog = await kaynaklar.agent_secenekleri(s)
 
     return {
         "modeller": MODELLER,
-        "sesler": SESLER,
-        "stt_secenekleri": STT_SECENEKLERI,
+        "sesler": katalog["sesler"] if katalog else SESLER,
+        "stt_secenekleri": katalog["stt"] if katalog else STT_SECENEKLERI,
+        "kaynaklardan": bool(katalog),
         "eforlar": EFORLAR,
         "sistem_kurallari": SISTEM_KURALLARI,
         "guard_turleri": GUARD_TURLERI,
@@ -398,6 +415,7 @@ async def agent_olustur(
     girdi: AgentGirdi, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
 ) -> dict[str, Any]:
     await _ad_bos_mu(s, girdi.ad)
+    await kaynaklar.agent_dogrula(s, girdi.ses, girdi.ses_yedek, girdi.stt)
     a = Agent(**girdi.degerler(), guncelleyen_id=k.kullanici.id if k.kullanici else None)
     a.ad = a.ad.strip()
     s.add(a)
@@ -415,6 +433,7 @@ async def agent_guncelle(
     await _ad_bos_mu(s, girdi.ad, haric=a.id)
     if any(b.id == agent_id for b in girdi.alt_agentlar or []):
         raise HTTPException(status_code=422, detail="Agent kendisini alt agent olarak ekleyemez")
+    await kaynaklar.agent_dogrula(s, girdi.ses, girdi.ses_yedek, girdi.stt)
     yeni = girdi.degerler()
     yeni["ad"] = yeni["ad"].strip()
     if all(getattr(a, x) == yeni[x] for x in ALANLAR):

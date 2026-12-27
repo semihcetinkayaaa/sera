@@ -30,12 +30,14 @@ from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import (
     EndFrame,
     EndTaskFrame,
+    ErrorFrame,
     Frame,
     FunctionCallResultProperties,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
     OutputTransportMessageFrame,
+    TTSAudioRawFrame,
     TTSSpeakFrame,
 )
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
@@ -134,6 +136,63 @@ def soz_kesme_kelime(telefon: bool) -> int:
         return max(0, int(deger)) if deger else (1 if telefon else 0)
     except ValueError:
         return 1 if telefon else 0
+
+
+class YedekliGeminiTTS(GeminiTTSService):
+    """Gemini bir cümlede hata verirse (ses gelmeden) o cümle Azure yedek sesiyle okunur; kişi sessizlik duymaz."""
+
+    def __init__(self, *, yedek: dict | None = None, **kwargs):
+        super().__init__(**kwargs)
+        self._yedek = yedek
+
+    async def _run_genai_tts(self, text: str, context_id: str):
+        ses_geldi = False
+        async for f in super()._run_genai_tts(text, context_id):
+            if isinstance(f, ErrorFrame) and not ses_geldi and self._yedek:
+                logger.warning("Gemini seslendirme hatası, cümle yedek sesle ({}) okunuyor: {}", self._yedek["ses"], f.error)
+                try:
+                    import kaynaklar
+
+                    pcm = await kaynaklar.azure_sentezle(
+                        self._yedek["anahtar"], self._yedek["bolge"], self._yedek["ses"],
+                        kaynaklar.sozluk_uygula(text, self._yedek.get("sozluk")), self.sample_rate,
+                    )
+                    adim = self.sample_rate // 50 * 2  # 20 ms
+                    for i in range(0, len(pcm), adim):
+                        yield TTSAudioRawFrame(audio=pcm[i : i + adim], sample_rate=self.sample_rate, num_channels=1, context_id=context_id)
+                    return
+                except Exception as e:
+                    logger.error("Yedek ses de okunamadı: {}", e)
+            if isinstance(f, TTSAudioRawFrame):
+                ses_geldi = True
+            yield f
+
+
+def tts_ayari_coz(agent: dict) -> dict:
+    """Görüşmenin seslendirme ayarı: YZ Kaynakları'ndan (agent["_kaynak"]) ya da eski ortam değişkenlerinden."""
+    if tk := (agent.get("_kaynak") or {}).get("tts"):
+        return tk
+    ses = agent.get("ses") or YEDEK_SES
+    if ses.startswith("k") and ":" in ses:  # kaynak biçimi ama kaynak çözülemedi (ör. yerel deneme)
+        logger.warning("Ses kaynağı çözülemedi ({}): Azure {} kullanılıyor", ses, YEDEK_SES)
+        ses = YEDEK_SES
+    ses = ses_sec(ses)
+    if ses.startswith("gemini:"):
+        return {"tur": "gemini", "anahtar": ayar("GEMINI_API_KEY"), "model": GEMINI_TTS_MODELI,
+                "ses": ses.split(":", 1)[1], "sozluk": []}
+    return {"tur": "azure", "anahtar": ayar("AZURE_SPEECH_API_KEY"),
+            "bolge": ayar("AZURE_SPEECH_REGION", "germanywestcentral"), "ses": ses, "sozluk": []}
+
+
+def stt_ayari_coz(agent: dict) -> dict:
+    """Görüşmenin konuşma tanıma ayarı: YZ Kaynakları'ndan ya da eski ortam değişkenlerinden."""
+    if sk := (agent.get("_kaynak") or {}).get("stt"):
+        return sk
+    if stt_sec(agent) == "azure_mai":
+        return {"tur": "azure_mai", "anahtar": ayar("AZURE_STT_KEY"), "bolge": ayar("AZURE_STT_REGION"),
+                "model": MAI_MODELI, "terimler": []}
+    return {"tur": "deepgram", "anahtar": ayar("DEEPGRAM_API_KEY"),
+            "model": ayar("DEEPGRAM_MODEL", "nova-3-general"), "terimler": []}
 
 
 def stt_sec(agent: dict) -> str:
@@ -472,18 +531,23 @@ async def _run_bot(
     )
     baslangic: float | None = None
 
-    stt_turu = stt_sec(agent)
+    sk = stt_ayari_coz(agent)
+    stt_turu = sk["tur"]
     if metin_modu:
         stt = None
     elif stt_turu == "azure_mai":
-        logger.info("Konuşma tanıma: Azure {} ({})", MAI_MODELI, ayar("AZURE_STT_REGION"))
-        stt = MaiSTTService(api_key=ayar("AZURE_STT_KEY"), region=ayar("AZURE_STT_REGION"))
+        logger.info("Konuşma tanıma: Azure {} ({}){}", MAI_MODELI, sk["bolge"], f" · {sk['kaynak']}" if sk.get("kaynak") else "")
+        stt = MaiSTTService(api_key=sk["anahtar"], region=sk["bolge"])
     else:
+        logger.info("Konuşma tanıma: Deepgram {}{}{}", sk["model"], f" · {sk['kaynak']}" if sk.get("kaynak") else "",
+                    f" · {len(sk['terimler'])} terim" if sk.get("terimler") else "")
         stt = DeepgramSTTService(
-            api_key=ayar("DEEPGRAM_API_KEY"),
+            api_key=sk["anahtar"],
             settings=DeepgramSTTService.Settings(
-                model=ayar("DEEPGRAM_MODEL", "nova-3-general"),
+                model=sk["model"],
                 language=Language.TR,
+                # Öne çıkarılacak terimler (YZ Kaynakları → Deepgram → Terimler): "backend", "deploy" ...
+                **({"keyterm": sk["terimler"]} if sk.get("terimler") else {}),
             ),
         )
 
@@ -514,7 +578,7 @@ async def _run_bot(
         )
 
     llm = YedekliAnthropicLLM(
-        api_key=ayar("ANTHROPIC_API_KEY"),
+        api_key=(agent.get("_kaynak") or {}).get("llm_anahtar") or ayar("ANTHROPIC_API_KEY"),
         settings=AnthropicLLMService.Settings(
             model=agent["model"],
             system_instruction=agent_talimati(agent),
@@ -530,25 +594,39 @@ async def _run_bot(
     # http: her cümle ayrı ayrı, tamamı üretildikten sonra çalınır (cümle aralarında kısa duraklar olur)
     tts_modu = ayar("AZURE_TTS_MODU", "akis").lower()
     tts_sinifi = AzureHttpTTSService if tts_modu == "http" else AzureTTSService
-    ses = ses_sec(agent["ses"])
-    gemini = ses.startswith("gemini:")
+    tk = tts_ayari_coz(agent)
+    ses, gemini = tk["ses"], tk["tur"] == "gemini"
+    tts_yedek = (agent.get("_kaynak") or {}).get("tts_yedek") if gemini else None
     if gemini:
-        logger.info("Seslendirme: Google {} / {}", GEMINI_TTS_MODELI, ses.split(":", 1)[1])
+        logger.info("Seslendirme: Google {} / {}{}{}", tk["model"], ses, f" · {tk['kaynak']}" if tk.get("kaynak") else "",
+                    f" · yedek: {tts_yedek['ses']}" if tts_yedek else "")
     else:
-        logger.info("Seslendirme: {} ({})", ses, "http, cümle cümle" if tts_modu == "http" else "akış")
+        logger.info("Seslendirme: {} ({}){}", ses, "http, cümle cümle" if tts_modu == "http" else "akış",
+                    f" · {tk['kaynak']}" if tk.get("kaynak") else "")
+
+    async def telaffuz(metin: str, _tur: Any) -> str:
+        # Yalnızca sese uygulanır; döküm ve bağlam yazıldığı gibi kalır (YZ Kaynakları → Telaffuz sözlüğü)
+        import kaynaklar
+
+        return kaynaklar.sozluk_uygula(metin, tk.get("sozluk"))
+
+    donusumler = {"text_transforms": [("*", telaffuz)]} if tk.get("sozluk") else {}
     tts = (
         None
         if metin_modu
-        else GeminiTTSService(
-            api_key=ayar("GEMINI_API_KEY"),
+        else YedekliGeminiTTS(
+            api_key=tk["anahtar"],
+            yedek=tts_yedek,
             settings=GeminiTTSService.Settings(
-                model=GEMINI_TTS_MODELI, voice=ses.split(":", 1)[1], language=Language.TR_TR
+                model=tk["model"], voice=ses, language=Language.TR_TR
             ),
+            **donusumler,
         )
         if gemini
         else tts_sinifi(
-            api_key=ayar("AZURE_SPEECH_API_KEY"),
-            region=ayar("AZURE_SPEECH_REGION", "germanywestcentral"),
+            api_key=tk["anahtar"],
+            region=tk["bolge"],
+            **donusumler,
             settings=tts_sinifi.Settings(
                 voice=ses,
                 language=Language.TR_TR,
@@ -595,13 +673,13 @@ async def _run_bot(
             llm=llm,
             llm_ayari=devir_llm_ayari,
             tts=tts,
-            tts_ayari=lambda v: (
-                # Ses yalnızca aynı sağlayıcı içinde değiştirilebilir (Azure ↔ Gemini geçişi yok)
+            tts_ayari=lambda ag: (
+                # Ses yalnızca aynı sağlayıcı hesabı içinde değiştirilebilir (Azure ↔ Gemini geçişi yok)
                 None
-                if ses_sec(v).startswith("gemini:") != gemini
-                else GeminiTTSService.Settings(voice=ses_sec(v).split(":", 1)[1])
+                if (t2 := tts_ayari_coz(ag))["tur"] != tk["tur"] or t2.get("anahtar") != tk.get("anahtar")
+                else GeminiTTSService.Settings(voice=t2["ses"])
                 if gemini
-                else tts_sinifi.Settings(voice=v, force_locale=not v.startswith("tr-TR"))
+                else tts_sinifi.Settings(voice=t2["ses"], force_locale=not t2["ses"].startswith("tr-TR"))
             ),
             context=context,
             talimat=agent_talimati,

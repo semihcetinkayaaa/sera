@@ -224,7 +224,7 @@ class Devirci:
         self.context.set_tools(ToolsSchema(standard_tools=araclar))
         if ses_degissin and self.tts and self.tts_ayari:
             try:
-                ayar = self.tts_ayari(ag["ses"])
+                ayar = self.tts_ayari(ag)
                 if ayar is None:  # farklı sağlayıcının sesi (Azure ↔ Gemini): görüşme ana sesle sürer
                     logger.info("Alt agent'ın sesi başka sağlayıcıda; ana ses kullanılıyor")
                     return

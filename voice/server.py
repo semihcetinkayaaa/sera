@@ -45,6 +45,7 @@ import asterisk_sip
 import bilgi
 import cagri_log
 import kalite
+import kaynaklar
 import kanallar
 import mcp_yonetimi
 import metrikler
@@ -103,6 +104,10 @@ async def yasam(app: FastAPI):
             await kanallar.ortamdan_icere_aktar(s)
         except Exception as e:  # kanal içe aktarma da açılışı engellemesin
             logger.error("Twilio kanalı içe aktarılamadı: {}", e)
+        try:
+            await kaynaklar.ortamdan_icere_aktar(s)
+        except Exception as e:
+            logger.error("YZ kaynakları içe aktarılamadı: {}", e)
     asterisk_sip.kur(
         asterisk_sip.Geri(
             guncelle=guncelle,
@@ -131,6 +136,7 @@ async def _zenginlestir(s: AsyncSession, agent: dict[str, Any]) -> dict[str, Any
         "_skiller": skl,
         **({"_mcp": mcp} if mcp is not None else {}),  # None: panel kaydı yok, ortamdaki sunucular
         "_bilgi": await bilgi.calisma_tabanlari(s, agent),
+        "_kaynak": await kaynaklar.calisma_kaynaklari(s, agent),
     }
 
 
@@ -181,6 +187,7 @@ app.include_router(mcp_yonetimi.yonlendirici)
 app.include_router(bilgi.yonlendirici)
 app.include_router(skiller.yonlendirici)
 app.include_router(kanallar.yonlendirici)
+app.include_router(kaynaklar.yonlendirici)
 app.include_router(asterisk_sip.yonlendirici)
 app.include_router(metrikler.yonlendirici)
 

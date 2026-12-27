@@ -80,9 +80,10 @@ class Agent(Taban):
     selamlama: Mapped[str] = mapped_column(Text)  # alarmsız görüşmenin açılış cümlesi
     kisilik: Mapped[str] = mapped_column(Text)  # düzenlenebilir talimat (sistem kuralları ayrıca eklenir)
     model: Mapped[str] = mapped_column(String(60), default="claude-haiku-5-5")
-    ses: Mapped[str] = mapped_column(String(80), default="tr-TR-EmelNeural")
+    ses: Mapped[str] = mapped_column(String(120), default="tr-TR-EmelNeural")  # k<kaynak>:<ses> ya da eski biçim
     hiz: Mapped[str | None] = mapped_column(String(10), default=None)  # ör. "1.05"
-    stt: Mapped[str] = mapped_column(String(20), default="deepgram", server_default="deepgram")  # konuşma tanıma
+    stt: Mapped[str] = mapped_column(String(120), default="deepgram", server_default="deepgram")  # konuşma tanıma
+    ses_yedek: Mapped[str | None] = mapped_column(String(120), default=None)  # ana ses hata verirse okuyan ses
     mcp_ops: Mapped[bool] = mapped_column(Boolean, default=True)
     mcp_purpleline: Mapped[bool] = mapped_column(Boolean, default=True)
     araclar: Mapped[list[Any] | None] = mapped_column(default=None)  # izinli araç adları; None = hepsi
@@ -147,6 +148,31 @@ class Kanal(Taban):
     son_test: Mapped[datetime | None] = mapped_column(default=None)
     olusturma: Mapped[datetime] = mapped_column(default=simdi)
     guncelleme: Mapped[datetime] = mapped_column(default=simdi)
+
+
+class YzKaynagi(Taban):
+    """Yapay zekâ sağlayıcı hesabı (Azure Speech, Google Gemini, Deepgram, Anthropic). API anahtarı şifreli
+    saklanır. katalog: agent'larda seçilebilir modeller / sesler; sozluk: seslendirme telaffuzu;
+    terimler: konuşma tanımada öne çıkarılacak kelimeler."""
+
+    __tablename__ = "yz_kaynaklari"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ad: Mapped[str] = mapped_column(String(80), unique=True)
+    tur: Mapped[str] = mapped_column(String(30))  # azure_speech | google_gemini | deepgram | anthropic
+    ayarlar: Mapped[dict[str, Any] | None] = mapped_column(default=None)  # bolge, tts_model, ...
+    gizli: Mapped[str | None] = mapped_column(Text, default=None)  # şifreli API anahtarı
+    katalog: Mapped[list[Any] | None] = mapped_column(default=None)  # [{tip, id, ad, stil?}]
+    sozluk: Mapped[list[Any] | None] = mapped_column(default=None)  # [{yazim, okunus}]
+    terimler: Mapped[list[Any] | None] = mapped_column(default=None)  # ["backend", ...]
+    aktif: Mapped[bool] = mapped_column(Boolean, default=True)
+    anahtar: Mapped[str | None] = mapped_column(String(30), default=None)  # ortamdan aktarıldıysa değişken adı
+    durum: Mapped[str] = mapped_column(String(12), default="bilinmiyor")  # bagli | hata | bilinmiyor
+    hata: Mapped[str | None] = mapped_column(String(500), default=None)
+    son_test: Mapped[datetime | None] = mapped_column(default=None)
+    olusturma: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleme: Mapped[datetime] = mapped_column(default=simdi)
+    guncelleyen_id: Mapped[int | None] = mapped_column(ForeignKey("kullanicilar.id", ondelete="SET NULL"))
 
 
 class BilgiTabani(Taban):
