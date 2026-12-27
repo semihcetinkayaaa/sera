@@ -111,15 +111,16 @@ def kullanim_ve_maliyet(
         if sayac.tts_turu == "gemini":
             # Gemini ses süresine göre ücretlendirir: süre, okunan karakterden tahmin edilir
             kalemler["seslendirme (Gemini)"] = sayac.tts_karakter / GEMINI_KARAKTER_SANIYE * gemini_tts_saniye_fiyati()
-        else:
+        elif sayac.tts_turu == "azure":
             kalemler["seslendirme (Azure)"] = sayac.tts_karakter * azure_tts_fiyati() / 1_000_000
+        # "ozel": kendi sunucumuzdaki model, sağlayıcı ücreti yok
         kullanim["stt_ses_saniye"] = round(sayac.stt_saniye, 1)
 
     # Konuşma tanıma akışı bağlantı açık kaldıkça ses alır ve buna göre ücretlendirir: görüşme süresi esas alınır
     stt_turu = sayac.stt_turu if sayac else "deepgram"
     if sure_sn and stt_turu == "azure_mai":
         kalemler["konusma_yaziya (Azure MAI)"] = sure_sn / 60 * azure_mai_dakika_fiyati()
-    elif sure_sn and stt_turu:
+    elif sure_sn and stt_turu == "deepgram":
         kalemler["konusma_yaziya (Deepgram)"] = sure_sn / 60 * deepgram_dakika_fiyati()
 
     if analiz_kullanimi:

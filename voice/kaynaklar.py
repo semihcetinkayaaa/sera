@@ -57,9 +57,15 @@ TURLER: dict[str, dict[str, Any]] = {
                  "yardim": "console.deepgram.com → API Keys."},
     "anthropic": {"ad": "Anthropic (Claude)", "yetenekler": ["llm"], "bolge": False,
                   "yardim": "console.anthropic.com → API Keys. Görüşmelerde konuşma modeli bu anahtarla çalışır."},
+    "openai_uyumlu": {"ad": "Özel sunucu (OpenAI uyumlu)", "yetenekler": ["llm", "tts", "stt"], "bolge": False,
+                      "adres": True,
+                      "yardim": "Kendi sunucunuzdaki ya da OpenAI uyumlu bir servisteki modeller (vLLM, Ollama, LocalAI, "
+                                "OpenAI, Groq...). Adres /v1 ile biter, ör. http://model-sunucusu:8000/v1. Anahtar "
+                                "gerekmiyorsa boş bırakın. Model ve ses adlarını Katalog'a elle ekleyin."},
 }
 TIP_ADLARI = {"tts": "Seslendirme", "stt": "Konuşma tanıma", "llm": "Dil modeli"}
 _BOLGE = re.compile(r"^[a-z0-9]{3,30}$")
+_ADRES = re.compile(r"^https?://[^\s/?#]+(/[^\s?#]*)?$")
 
 
 # ---------------------------------------------------------------- yardımcılar
@@ -71,6 +77,14 @@ def _anahtar(k: YzKaynagi) -> str | None:
 
 def _bolge(k: YzKaynagi) -> str:
     return (k.ayarlar or {}).get("bolge") or ""
+
+
+def _adres(k: YzKaynagi) -> str:
+    return ((k.ayarlar or {}).get("base_url") or "").rstrip("/")
+
+
+def _openai_basliklari(anahtar: str | None) -> dict[str, str]:
+    return {"Authorization": f"Bearer {anahtar}"} if anahtar else {}
 
 
 def deger(kid: int, oge_id: str) -> str:
@@ -91,6 +105,7 @@ def _gorunum(k: YzKaynagi, kullanan: int = 0) -> dict[str, Any]:
         "tur_adi": tur.get("ad", k.tur),
         "yetenekler": tur.get("yetenekler", []),
         "bolge": _bolge(k) or None,
+        "base_url": _adres(k) or None,
         "tts_model": (k.ayarlar or {}).get("tts_model"),
         "anahtar_maskeli": maske(_anahtar(k)),
         "katalog": k.katalog or [],
@@ -170,6 +185,24 @@ async def _anthropic_test(anahtar: str) -> None:
                 raise RuntimeError(f"Anthropic HTTP {r.status}: {(await r.text())[:200]}")
 
 
+async def _openai_modelleri(adres: str, anahtar: str | None) -> list[str]:
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as c:
+        async with c.get(f"{adres}/models", headers=_openai_basliklari(anahtar)) as r:
+            if r.status != 200:
+                raise RuntimeError(f"{adres}/models HTTP {r.status}: {(await r.text())[:200]}")
+            veri = await r.json(content_type=None)
+    return [m.get("id") for m in (veri.get("data") or veri.get("models") or []) if isinstance(m, dict) and m.get("id")]
+
+
+def _tahmini_tip(model: str) -> str:
+    m = model.lower()
+    if any(x in m for x in ("tts", "speech", "kokoro", "piper", "xtts", "voice")):
+        return "tts"
+    if any(x in m for x in ("whisper", "transcribe", "stt", "asr")):
+        return "stt"
+    return "llm"
+
+
 async def secenekler(k: YzKaynagi) -> list[dict[str, Any]]:
     """Kaynaktan kullanılabilecek modeller / sesler (canlı listeden; Azure sesleri API'den gelir)."""
     anahtar = _anahtar(k) or ""
@@ -186,11 +219,20 @@ async def secenekler(k: YzKaynagi) -> list[dict[str, Any]]:
         from agentler import MODELLER
 
         return [{"tip": "llm", "id": m["id"], "ad": m["ad"]} for m in MODELLER]
+    if k.tur == "openai_uyumlu":
+        # Sunucunun model listesi; türü addan tahmin edilir (seslendirme öğelerinde ses adı ayrıca girilir)
+        return [{"tip": _tahmini_tip(m), "id": m, "ad": m} for m in await _openai_modelleri(_adres(k), anahtar or None)]
     return []
 
 
 async def _test(k: YzKaynagi) -> None:
     anahtar = _anahtar(k)
+    if k.tur == "openai_uyumlu":
+        if k.gizli and not anahtar:
+            raise RuntimeError("API anahtarı çözülemedi (SERA_GIZLI_ANAHTAR değişmiş olabilir)")
+        modeller = await _openai_modelleri(_adres(k), anahtar)
+        logger.info("Özel sunucu {}: {} model", _adres(k), len(modeller))
+        return
     if not anahtar:
         raise RuntimeError("API anahtarı yok ya da çözülemedi (SERA_GIZLI_ANAHTAR değişmiş olabilir)")
     if k.tur == "azure_speech":
@@ -292,6 +334,24 @@ async def gemini_sentezle(anahtar: str, model: str, ses: str, metin: str, stil: 
     return veri[: len(veri) // 2 * 2], ilk or 0.0
 
 
+async def openai_sentezle(adres: str, anahtar: str | None, model: str, ses: str, metin: str) -> tuple[bytes, float]:
+    """OpenAI uyumlu /audio/speech: 24 kHz 16 bit PCM; (pcm, ilk ses saniyesi)."""
+    t0, ilk, pcm = time.monotonic(), None, bytearray()
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as c:
+        async with c.post(f"{adres}/audio/speech", headers=_openai_basliklari(anahtar),
+                          json={"model": model, "voice": ses, "input": metin, "response_format": "pcm"}) as r:
+            if r.status != 200:
+                raise RuntimeError(f"{adres}/audio/speech HTTP {r.status}: {(await r.text())[:200]}")
+            async for parca in r.content.iter_chunked(4096):
+                if ilk is None:
+                    ilk = time.monotonic() - t0
+                pcm += parca
+    veri = bytes(pcm)
+    if veri[:4] == b"RIFF":
+        veri = veri[44:]
+    return veri[: len(veri) // 2 * 2], ilk or 0.0
+
+
 def _seyrelt(pcm: bytes, kaynak_hiz: int, hedef_hiz: int) -> bytes:
     import numpy as np
 
@@ -340,6 +400,10 @@ async def _tts_coz(s: AsyncSession, ses: str | None) -> dict[str, Any] | None:
         oge_id = ses.split(":", 1)[1] if ses.startswith("gemini:") else ses
     else:
         return None
+    if k and k.aktif and k.tur == "openai_uyumlu":
+        oge = next((o for o in k.katalog or [] if o.get("tip") == "tts" and o.get("id") == oge_id), {})
+        return {"tur": "openai", "kaynak": k.ad, "base_url": _adres(k), "anahtar": _anahtar(k) or "yok",
+                "ses": oge.get("ses") or oge_id, "model": oge.get("model") or oge_id, "sozluk": k.sozluk or []}
     if not k or not k.aktif or not (anahtar := _anahtar(k)):
         logger.warning("Ses kaynağı kullanılamıyor ({}): ortam ayarlarıyla devam", ses)
         return None
@@ -361,6 +425,9 @@ async def _stt_coz(s: AsyncSession, stt: str | None) -> dict[str, Any] | None:
         model = None
     else:
         return None
+    if k and k.aktif and k.tur == "openai_uyumlu":
+        return {"tur": "openai", "kaynak": k.ad, "base_url": _adres(k), "anahtar": _anahtar(k) or "yok",
+                "model": model, "terimler": k.terimler or []}
     if not k or not k.aktif or not (anahtar := _anahtar(k)):
         if stt not in (None, "", "deepgram"):
             logger.warning("Konuşma tanıma kaynağı kullanılamıyor ({}): Deepgram ile devam", stt)
@@ -377,7 +444,15 @@ async def calisma_kaynaklari(s: AsyncSession, agent: dict[str, Any]) -> dict[str
     """Görüşmede kullanılacak sağlayıcı ayarları (anahtarlar yalnızca bellekte). Boş alan: ortam ayarları."""
     llm = await _ilk_kaynak(s, "anthropic")
     yedek = await _tts_coz(s, agent.get("ses_yedek"))
+    ozel_llm = None
+    if c := deger_coz(agent.get("model")):
+        k = await s.get(YzKaynagi, c[0])
+        if k and k.aktif and k.tur == "openai_uyumlu":
+            ozel_llm = {"kaynak": k.ad, "base_url": _adres(k), "anahtar": _anahtar(k) or "yok", "model": c[1]}
+        else:
+            logger.warning("Dil modeli kaynağı kullanılamıyor ({})", agent.get("model"))
     return {
+        "llm_ozel": ozel_llm,
         "tts": await _tts_coz(s, agent.get("ses")),
         "tts_yedek": yedek if yedek and yedek["tur"] == "azure" else None,  # yedek yalnızca Azure sesi
         "stt": await _stt_coz(s, agent.get("stt")),
@@ -390,18 +465,23 @@ async def agent_secenekleri(s: AsyncSession) -> dict[str, list[dict[str, Any]]] 
     kaynaklar = list(await s.scalars(select(YzKaynagi).where(YzKaynagi.aktif).order_by(YzKaynagi.id)))
     if not kaynaklar:
         return None
-    sesler, stt = [], []
+    sesler, stt, llm = [], [], []
     for k in kaynaklar:
         for o in k.katalog or []:
             oge = {"id": deger(k.id, o["id"]), "ad": f"{o.get('ad') or o['id']} · {k.ad}",
                    "saglayici": k.tur}
+            if o.get("tip") == "llm" and k.tur == "openai_uyumlu":
+                llm.append(oge | {"aciklama": "Özel sunucu (OpenAI uyumlu)"})
             (sesler if o.get("tip") == "tts" else stt if o.get("tip") == "stt" else []).append(oge)
-    return {"sesler": sesler, "stt": stt}
+    if not (sesler or stt or llm):
+        return None
+    return {"sesler": sesler, "stt": stt, "llm": llm}
 
 
-async def agent_dogrula(s: AsyncSession, ses: str, ses_yedek: str | None, stt: str) -> None:
-    """Agent'ın seçtiği ses / konuşma tanıma kataloğda ve aktif kaynakta mı? (yeni biçimli değerler için)"""
-    for alan, v, tip in (("Ses", ses, "tts"), ("Yedek ses", ses_yedek, "tts"), ("Konuşma tanıma", stt, "stt")):
+async def agent_dogrula(s: AsyncSession, ses: str, ses_yedek: str | None, stt: str, model: str | None = None) -> None:
+    """Agent'ın seçtiği ses / konuşma tanıma / model kataloğda ve aktif kaynakta mı? (yeni biçimli değerler için)"""
+    for alan, v, tip in (("Ses", ses, "tts"), ("Yedek ses", ses_yedek, "tts"), ("Konuşma tanıma", stt, "stt"),
+                         ("Model", model, "llm")):
         if not (c := deger_coz(v)):
             continue
         k = await s.get(YzKaynagi, c[0])
@@ -485,9 +565,10 @@ async def ortamdan_icere_aktar(s: AsyncSession) -> None:
 
 class KaynakGirdi(BaseModel):
     ad: str = Field(min_length=2, max_length=80)
-    tur: Literal["azure_speech", "google_gemini", "deepgram", "anthropic"]
+    tur: Literal["azure_speech", "google_gemini", "deepgram", "anthropic", "openai_uyumlu"]
     anahtar: str | None = Field(default=None, max_length=300, description="Boş: kayıtlı anahtar korunur")
     bolge: str | None = Field(default=None, max_length=30)
+    base_url: str | None = Field(default=None, max_length=300)
     tts_model: str | None = None
     aktif: bool = True
 
@@ -497,6 +578,14 @@ class KaynakGirdi(BaseModel):
         v = (v or "").strip().lower() or None
         if v and not _BOLGE.match(v):
             raise ValueError("Bölge yalnızca küçük harf ve rakam içerir (ör. germanywestcentral)")
+        return v
+
+    @field_validator("base_url")
+    @classmethod
+    def _adres(cls, v: str | None) -> str | None:
+        v = (v or "").strip().rstrip("/") or None
+        if v and not _ADRES.match(v):
+            raise ValueError("Adres http:// ya da https:// ile başlamalı (ör. http://model-sunucusu:8000/v1)")
         return v
 
     @field_validator("tts_model")
@@ -517,9 +606,11 @@ class KaynakGirdi(BaseModel):
 
 class OgeGirdi(BaseModel):
     tip: Literal["tts", "stt", "llm"]
-    id: str = Field(min_length=1, max_length=100)
+    id: str = Field(min_length=1, max_length=100, pattern=r"^[^\s]+$")
     ad: str | None = Field(default=None, max_length=120)
     stil: str | None = Field(default=None, max_length=300)
+    model: str | None = Field(default=None, max_length=100)  # özel sunucu seslendirme: model adı
+    ses: str | None = Field(default=None, max_length=100)  # özel sunucu seslendirme: ses adı (boşsa id)
 
 
 class KatalogGirdi(BaseModel):
@@ -554,6 +645,10 @@ def _ayarlari_uygula(k: YzKaynagi, g: KaynakGirdi) -> None:
         ay["bolge"] = g.bolge
     if g.tur == "google_gemini":
         ay["tts_model"] = g.tts_model or ay.get("tts_model") or "gemini-3.8-flash-lite-tts"
+    if TURLER[g.tur].get("adres"):
+        if not g.base_url:
+            raise HTTPException(status_code=422, detail="Sunucu adresi zorunlu (ör. http://model-sunucusu:8000/v1)")
+        ay["base_url"] = g.base_url
     k.ayarlar = ay
 
 
@@ -585,7 +680,7 @@ async def _ad_bos_mu(s: AsyncSession, ad: str, haric: int | None = None) -> None
 @yonlendirici.post("/yz-kaynaklari", status_code=201)
 async def kaynak_ekle(g: KaynakGirdi, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)) -> dict:
     await _ad_bos_mu(s, g.ad)
-    if not g.anahtar:
+    if not g.anahtar and g.tur != "openai_uyumlu":
         raise HTTPException(status_code=422, detail="API anahtarı zorunlu")
     x = YzKaynagi(ad=g.ad.strip(), tur=g.tur, gizli=sifrele(g.anahtar), aktif=g.aktif, katalog=[],
                   guncelleyen_id=k.kullanici.id if k.kullanici else None)
@@ -617,7 +712,7 @@ async def kaynak_guncelle(
     if g.anahtar:
         x.gizli = sifrele(g.anahtar)
     x.guncelleme, x.guncelleyen_id = simdi(), k.kullanici.id if k.kullanici else None
-    if g.anahtar or _bolge(x) != eski_bolge:
+    if g.anahtar or _bolge(x) != eski_bolge or g.base_url:
         await test_et(s, x)
     await s.commit()
     return _gorunum(x, kullanan)
@@ -692,13 +787,20 @@ async def dinle(kid: int, g: DinleGirdi, k: Kimlik = Depends(kimlik), s: AsyncSe
     x = await _getir(s, kid)
     if "tts" not in TURLER[x.tur]["yetenekler"]:
         raise HTTPException(status_code=422, detail="Bu kaynak seslendirme sağlamaz")
-    if not (anahtar := _anahtar(x)):
+    anahtar = _anahtar(x)
+    if not anahtar and x.tur != "openai_uyumlu":
         raise HTTPException(status_code=422, detail="Kaynağın API anahtarı yok")
     metin = sozluk_uygula(g.metin, x.sozluk) if g.sozluk else g.metin
     hiz = 8000 if g.telefon else 24000
     t0 = time.monotonic()
     try:
-        if x.tur == "google_gemini":
+        if x.tur == "openai_uyumlu":
+            oge = next((o for o in x.katalog or [] if o.get("tip") == "tts" and o.get("id") == g.ses), {})
+            pcm, ilk = await asyncio.wait_for(openai_sentezle(_adres(x), anahtar, oge.get("model") or g.ses,
+                                                              oge.get("ses") or g.ses, metin), 60)
+            if g.telefon:
+                pcm = _seyrelt(pcm, 24000, 8000)
+        elif x.tur == "google_gemini":
             model = (x.ayarlar or {}).get("tts_model") or "gemini-3.8-flash-lite-tts"
             pcm, ilk = await asyncio.wait_for(gemini_sentezle(anahtar, model, g.ses, metin, g.stil), 60)
             if g.telefon:

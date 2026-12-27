@@ -344,9 +344,12 @@ class SlackBaglantisi:
             if mesajlar[0]["role"] != "user":
                 mesajlar = [{"role": "user", "content": temiz}]
             la = agent.get("llm") or {}
+            ozel_model = str(agent.get("model") or "").startswith("k")  # özel sunucu modeli: Slack şimdilik yalnızca Claude
             istemci = anthropic.AsyncAnthropic()
             sonuc = "Bu isteği tamamlayamadım (çok fazla adım). Daha dar bir soru sorar mısınız?"
-            for _ in range(TUR_SINIRI):
+            if ozel_model:
+                sonuc = "Bu agent özel sunucu modeli kullanıyor; Slack'te şimdilik yalnızca Claude modelli agent'lar cevap verebilir."
+            for _ in range(0 if ozel_model else TUR_SINIRI):
                 y = await istemci.messages.create(
                     model=agent["model"],
                     max_tokens=int(la.get("max_token") or 2000),

@@ -229,6 +229,8 @@
   .yz-oge { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; font-weight: 450; margin: 0; cursor: pointer; }
   .yz-oge small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
   .yz-sozluk { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+  .yz-elle { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; }
+  @media (max-width: 700px) { .yz-elle { grid-template-columns: 1fr; } }
   .yz-sonuc { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
   .yz-sonuc small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   button.kucuk { padding: 3px 9px; font-size: 12px; }
@@ -834,6 +836,7 @@ settings:
                 <div id="yzBolgeKap"><label for="yzBolge">Bölge</label><input id="yzBolge" maxlength="30" placeholder="germanywestcentral" spellcheck="false"></div>
                 <div id="yzModelKap" class="gizli"><label for="yzModel">Gemini modeli</label><select id="yzModel"></select></div>
               </div>
+              <div id="yzAdresKap" class="gizli"><label for="yzAdres">Sunucu adresi (OpenAI uyumlu, /v1 ile biter)</label><input id="yzAdres" maxlength="300" placeholder="http://model-sunucusu:8000/v1" spellcheck="false"></div>
               <p class="yardim" id="yzYardim" style="margin:0"></p>
               <label class="onay" style="margin:0"><input type="checkbox" id="yzAktif" checked> Aktif</label>
               <div class="test-satir" style="flex-wrap:wrap">
@@ -852,6 +855,13 @@ settings:
               <p class="yardim" style="margin:0">İşaretlediğin modeller ve sesler agent ekranında seçilebilir. Azure sesleri sağlayıcının canlı listesinden gelir (Türkçe konuşabilenler).</p>
               <input id="yzAra" placeholder="Ara (ör. Emel, HD, Charon)" class="gizli">
               <div id="yzKatalog" class="yz-katalog"></div>
+              <div id="yzElleKap" class="yz-elle gizli">
+                <select id="yzElleTip" aria-label="Tür"><option value="llm">Dil modeli</option><option value="tts">Seslendirme</option><option value="stt">Konuşma tanıma</option></select>
+                <input id="yzElleId" placeholder="Model adı (ör. qwen3-32b)" maxlength="100" spellcheck="false">
+                <input id="yzElleSes" class="gizli" placeholder="Ses adı (ör. tr_female)" maxlength="100" spellcheck="false">
+                <input id="yzElleAd" placeholder="Görünen ad (isteğe bağlı)" maxlength="120">
+                <button class="ikincil" type="button" id="yzElleEkle">+ Ekle</button>
+              </div>
               <div class="test-satir"><button class="birincil" type="button" id="yzKatalogKaydet">Kataloğu kaydet</button><span class="yardim" id="yzKatalogSayi"></span></div>
               <div id="yzKatalogHata" class="hata gizli" style="margin:0"></div>
             </div>
@@ -889,7 +899,7 @@ settings:
           <div class="kart gizli" id="yzTerimKart">
             <div class="kart-baslik">Konuşma tanıma terimleri</div>
             <div class="icerik" style="display:grid;gap:10px">
-              <p class="yardim" style="margin:0">Sık geçen teknik terimler (satır başına bir tane): backend, deploy, Cloudflare... Deepgram bunları daha doğru tanır. Azure MAI şimdilik terim listesi desteklemiyor.</p>
+              <p class="yardim" style="margin:0">Sık geçen teknik terimler (satır başına bir tane): backend, deploy, Cloudflare... Deepgram bunları daha doğru tanır; özel sunucuda konuşma tanımaya ipucu olarak gönderilir. Azure MAI şimdilik terim listesi desteklemiyor.</p>
               <textarea id="yzTerimler" rows="5" placeholder="backend&#10;deploy&#10;Cloudflare"></textarea>
               <div class="test-satir"><button class="birincil" type="button" id="yzTerimKaydet">Terimleri kaydet</button></div>
               <div id="yzTerimHata" class="hata gizli" style="margin:0"></div>
@@ -1428,7 +1438,7 @@ settings:
     if (!secenekler) {
       try { secenekler = await api("/api/v1/agent-secenekleri"); } catch (err) { return hataYaz($("agHata"), err.message); }
       $("agModel").replaceChildren(...secenekler.modeller.map((m) => el("option", { value: m.id, text: m.ad + " — " + m.aciklama })));
-      $("agYedek").replaceChildren(el("option", { value: "", text: "Yok" }), ...secenekler.modeller.map((m) => el("option", { value: m.id, text: m.ad })));
+      $("agYedek").replaceChildren(el("option", { value: "", text: "Yok" }), ...secenekler.modeller.filter((m) => !/^k\d+:/.test(m.id)).map((m) => el("option", { value: m.id, text: m.ad })));
       $("agEfor").replaceChildren(...secenekler.eforlar.map((x) => el("option", { value: x.id || "", text: x.ad, title: x.aciklama })));
       $("agSes").replaceChildren(...secenekler.sesler.map((x) => el("option", { value: x.id, text: x.ad })));
       $("agSesYedek").replaceChildren(el("option", { value: "", text: "— Yedek yok —" }), ...secenekler.sesler.filter((x) => !x.saglayici || x.saglayici === "azure_speech").map((x) => el("option", { value: x.id, text: x.ad })));
@@ -2117,7 +2127,8 @@ settings:
   }
   function yzTurAlanlari() {
     const tur = $("yzTur").value, t = yzVeri.turler[tur] || {};
-    goster($("yzBolgeKap"), !!t.bolge); goster($("yzModelKap"), tur === "google_gemini");
+    goster($("yzBolgeKap"), !!t.bolge); goster($("yzModelKap"), tur === "google_gemini"); goster($("yzAdresKap"), !!t.adres);
+    $("yzAnahtar").required = false;
     $("yzYardim").textContent = t.yardim || "";
   }
   $("yzTur").addEventListener("change", yzTurAlanlari);
@@ -2131,7 +2142,7 @@ settings:
     $("yzTur").value = k ? k.tur : "azure_speech"; $("yzTur").disabled = !!k || !duzenler;
     $("yzAd").value = k ? k.ad : ""; $("yzAnahtar").value = "";
     $("yzAnahtar").placeholder = k && k.anahtar_maskeli ? "Kayıtlı: " + k.anahtar_maskeli + " (değiştirmek için yazın)" : "Sağlayıcının verdiği anahtar";
-    $("yzBolge").value = (k && k.bolge) || ""; $("yzModel").value = (k && k.tts_model) || "gemini-3.8-flash-lite-tts";
+    $("yzBolge").value = (k && k.bolge) || ""; $("yzAdres").value = (k && k.base_url) || ""; $("yzModel").value = (k && k.tts_model) || "gemini-3.8-flash-lite-tts";
     $("yzAktif").checked = k ? k.aktif : true;
     yzTurAlanlari();
     for (const e of $("yzForm").querySelectorAll("input, select, textarea")) e.disabled = !duzenler || (e.id === "yzTur" && !!k);
@@ -2144,7 +2155,9 @@ settings:
     goster($("yzDeneKart"), !!k && yet.includes("tts")); goster($("yzSozlukKart"), !!k && yet.includes("tts"));
     goster($("yzTerimKart"), !!k && k.tur === "deepgram");
     if (!k) return;
-    for (const id of ["yzListeGetir", "yzKatalogKaydet", "yzSozlukEkle", "yzSozlukKaydet", "yzTerimKaydet", "yzTerimler"]) $(id).disabled = !duzenler;
+    for (const id of ["yzListeGetir", "yzKatalogKaydet", "yzSozlukEkle", "yzSozlukKaydet", "yzTerimKaydet", "yzTerimler", "yzElleEkle"]) $(id).disabled = !duzenler;
+    goster($("yzElleKap"), k.tur === "openai_uyumlu" && duzenler);
+    goster($("yzTerimKart"), k.tur === "deepgram" || k.tur === "openai_uyumlu");
     yzKatalogCiz(); yzSesSecimi(); yzSozlukCiz(k.sozluk); $("yzTerimler").value = (k.terimler || []).join("\n");
     $("yzDeneSonuc").replaceChildren(); hataYaz($("yzDeneHata"), ""); hataYaz($("yzSozlukBilgi"), ""); hataYaz($("yzTerimBilgi"), "");
   }
@@ -2156,7 +2169,7 @@ settings:
     $("yzKatalog").replaceChildren(...gorunen.map((o) => {
       const kutu = el("input", { type: "checkbox" }); kutu.checked = !!o.secili; kutu.disabled = !yonetici();
       kutu.addEventListener("change", () => { o.secili = kutu.checked; yzKatalogSayisi(); });
-      const satir = el("label", { class: "yz-oge" }, kutu, el("span", { class: "rozet", text: yzVeri.tip_adlari[o.tip] || o.tip }), el("span", { text: o.ad || o.id }), el("small", { text: o.id }));
+      const satir = el("label", { class: "yz-oge" }, kutu, el("span", { class: "rozet", text: yzVeri.tip_adlari[o.tip] || o.tip }), el("span", { text: o.ad || o.id }), el("small", { text: o.id + (o.ses ? " · ses: " + o.ses : "") }));
       if (o.tip === "tts") {
         const b = el("button", { type: "button", class: "ikincil kucuk", text: "▶" });
         b.addEventListener("click", (e) => { e.preventDefault(); yzDinle(o.id, $("yzMetin").value, b, o.ad || o.id); });
@@ -2172,6 +2185,18 @@ settings:
     $("yzKatalogSayi").textContent = liste.filter((o) => o.secili).length + " öğe seçili" + (yzSecenekler ? " / " + liste.length : "");
   }
   $("yzAra").addEventListener("input", yzKatalogCiz);
+  $("yzElleTip").addEventListener("change", () => goster($("yzElleSes"), $("yzElleTip").value === "tts"));
+  $("yzElleEkle").addEventListener("click", () => {
+    const tip = $("yzElleTip").value, model = $("yzElleId").value.trim(), ses = $("yzElleSes").value.trim();
+    if (!model || /\s/.test(model)) return hataYaz($("yzKatalogHata"), "Model adı boşluk içermemeli.");
+    if (tip === "tts" && !ses) return hataYaz($("yzKatalogHata"), "Seslendirme için ses adını da yazın.");
+    hataYaz($("yzKatalogHata"), "");
+    if (!yzSecenekler) yzSecenekler = yzSecili.katalog.map((o) => ({ ...o, secili: true }));
+    const id = tip === "tts" ? model + "/" + ses : model;
+    yzSecenekler = yzSecenekler.filter((o) => !(o.tip === tip && o.id === id));
+    yzSecenekler.unshift({ tip, id, ad: $("yzElleAd").value.trim() || (tip === "tts" ? ses + " (" + model + ")" : model), secili: true, ...(tip === "tts" ? { model, ses } : {}) });
+    $("yzElleId").value = ""; $("yzElleSes").value = ""; $("yzElleAd").value = ""; yzKatalogCiz();
+  });
   $("yzListeGetir").addEventListener("click", async () => {
     const b = $("yzListeGetir"); b.disabled = true; b.textContent = "Getiriliyor…"; hataYaz($("yzKatalogHata"), "");
     try { yzSecenekler = (await api("/api/v1/yz-kaynaklari/" + yzSecili.id + "/secenekler")).secenekler; yzKatalogCiz(); }
@@ -2181,7 +2206,7 @@ settings:
   $("yzKatalogKaydet").addEventListener("click", async () => {
     hataYaz($("yzKatalogHata"), "");
     const liste = yzSecenekler || yzSecili.katalog.map((o) => ({ ...o, secili: true }));
-    const ogeler = liste.filter((o) => o.secili).map((o) => ({ tip: o.tip, id: o.id, ad: o.ad }));
+    const ogeler = liste.filter((o) => o.secili).map((o) => ({ tip: o.tip, id: o.id, ad: o.ad, ...(o.ses ? { ses: o.ses } : {}), ...(o.model ? { model: o.model } : {}) }));
     try { const k = await api("/api/v1/yz-kaynaklari/" + yzSecili.id + "/katalog", { method: "PUT", body: JSON.stringify({ ogeler }) }); await yzYenile(k.id); hataYaz($("yzBilgi"), "Katalog kaydedildi: " + k.katalog.length + " öğe. Agent ekranında seçilebilir."); secenekler = null; }
     catch (err) { hataYaz($("yzKatalogHata"), err.message); }
   });
@@ -2254,7 +2279,7 @@ settings:
     e.preventDefault(); hataYaz($("yzHata"), ""); hataYaz($("yzBilgi"), "");
     const yeni = !yzSecili, b = $("yzKaydet"); b.disabled = true; b.textContent = yeni ? "Test ediliyor…" : "Kaydediliyor…";
     const govde = { ad: $("yzAd").value.trim(), tur: $("yzTur").value, anahtar: $("yzAnahtar").value.trim() || null,
-      bolge: $("yzBolge").value.trim() || null, tts_model: $("yzTur").value === "google_gemini" ? $("yzModel").value : null, aktif: $("yzAktif").checked };
+      bolge: $("yzBolge").value.trim() || null, base_url: $("yzAdres").value.trim() || null, tts_model: $("yzTur").value === "google_gemini" ? $("yzModel").value : null, aktif: $("yzAktif").checked };
     try {
       const k = yeni ? await api("/api/v1/yz-kaynaklari", { method: "POST", body: JSON.stringify(govde) })
         : await api("/api/v1/yz-kaynaklari/" + yzSecili.id, { method: "PUT", body: JSON.stringify(govde) });

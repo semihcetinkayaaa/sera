@@ -241,7 +241,7 @@ class AgentGirdi(BaseModel):
     @field_validator("model")
     @classmethod
     def _model(cls, v: str) -> str:
-        if v not in _MODEL_IDLERI:
+        if v not in _MODEL_IDLERI and not kaynaklar.deger_coz(v):
             raise ValueError("Bilinmeyen model")
         return v
 
@@ -335,7 +335,7 @@ async def secenekler(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(otur
     katalog = await kaynaklar.agent_secenekleri(s)
 
     return {
-        "modeller": MODELLER,
+        "modeller": MODELLER + (katalog["llm"] if katalog else []),
         "sesler": katalog["sesler"] if katalog else SESLER,
         "stt_secenekleri": katalog["stt"] if katalog else STT_SECENEKLERI,
         "kaynaklardan": bool(katalog),
@@ -415,7 +415,7 @@ async def agent_olustur(
     girdi: AgentGirdi, k: Kimlik = Depends(yonetici), s: AsyncSession = Depends(oturum_al)
 ) -> dict[str, Any]:
     await _ad_bos_mu(s, girdi.ad)
-    await kaynaklar.agent_dogrula(s, girdi.ses, girdi.ses_yedek, girdi.stt)
+    await kaynaklar.agent_dogrula(s, girdi.ses, girdi.ses_yedek, girdi.stt, girdi.model)
     a = Agent(**girdi.degerler(), guncelleyen_id=k.kullanici.id if k.kullanici else None)
     a.ad = a.ad.strip()
     s.add(a)
@@ -433,7 +433,7 @@ async def agent_guncelle(
     await _ad_bos_mu(s, girdi.ad, haric=a.id)
     if any(b.id == agent_id for b in girdi.alt_agentlar or []):
         raise HTTPException(status_code=422, detail="Agent kendisini alt agent olarak ekleyemez")
-    await kaynaklar.agent_dogrula(s, girdi.ses, girdi.ses_yedek, girdi.stt)
+    await kaynaklar.agent_dogrula(s, girdi.ses, girdi.ses_yedek, girdi.stt, girdi.model)
     yeni = girdi.degerler()
     yeni["ad"] = yeni["ad"].strip()
     if all(getattr(a, x) == yeni[x] for x in ALANLAR):

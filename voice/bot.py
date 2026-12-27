@@ -57,6 +57,9 @@ from pipecat.runner.utils import create_transport
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.azure.tts import AzureHttpTTSService, AzureTTSService
 from pipecat.services.google.tts import GeminiTTSService
+from pipecat.services.openai.llm import OpenAILLMService
+from pipecat.services.openai.stt import OpenAISTTService
+from pipecat.services.openai.tts import OpenAITTSService
 from pipecat.services.azure.stt import AzureSTTService
 from pipecat.services.deepgram.stt import DeepgramSTTService
 from pipecat.services.llm_service import FunctionCallParams
@@ -166,6 +169,39 @@ class YedekliGeminiTTS(GeminiTTSService):
             if isinstance(f, TTSAudioRawFrame):
                 ses_geldi = True
             yield f
+
+
+class OzelTTSService(OpenAITTSService):
+    """OpenAI uyumlu kendi sunucumuzdaki seslendirme (/audio/speech, 24 kHz PCM). Pipecat'in OpenAI servisi yalnızca
+    OpenAI'nin ses adlarını kabul eder; burada sunucunun kendi ses adları kullanılır ve ses hattın hızına çevrilir."""
+
+    async def run_tts(self, text: str, context_id: str):
+        from pipecat.audio.utils import create_stream_resampler
+
+        yeniden = create_stream_resampler()
+        try:
+            async with self._client.audio.speech.with_streaming_response.create(
+                input=text, model=self._settings.model, voice=self._settings.voice, response_format="pcm"
+            ) as r:
+                if r.status_code != 200:
+                    yield ErrorFrame(error=f"Özel sunucu seslendirme hatası (HTTP {r.status_code}): {(await r.text())[:200]}")
+                    return
+                await self.start_tts_usage_metrics(text)
+                kalan = b""
+                async for parca in r.iter_bytes(self.chunk_size):
+                    parca = kalan + parca
+                    kalan = parca[len(parca) // 2 * 2 :]  # 16 bit örnek ortadan bölünmesin
+                    parca = parca[: len(parca) // 2 * 2]
+                    if parca[:4] == b"RIFF":
+                        parca = parca[44:]
+                    if not parca:
+                        continue
+                    await self.stop_ttfb_metrics()
+                    ses = await yeniden.resample(parca, 24000, self.sample_rate)
+                    if ses:
+                        yield TTSAudioRawFrame(ses, self.sample_rate, 1, context_id=context_id)
+        except Exception as e:
+            yield ErrorFrame(error=f"Özel sunucu seslendirme hatası: {e}")
 
 
 def tts_ayari_coz(agent: dict) -> dict:
@@ -535,6 +571,12 @@ async def _run_bot(
     stt_turu = sk["tur"]
     if metin_modu:
         stt = None
+    elif stt_turu == "openai":
+        logger.info("Konuşma tanıma: özel sunucu {} · {} (cümle cümle)", sk["model"], sk.get("kaynak"))
+        stt = OpenAISTTService(
+            api_key=sk["anahtar"], base_url=sk["base_url"], model=sk["model"], language=Language.TR,
+            **({"prompt": ", ".join(sk["terimler"])} if sk.get("terimler") else {}),
+        )
     elif stt_turu == "azure_mai":
         logger.info("Konuşma tanıma: Azure {} ({}){}", MAI_MODELI, sk["bolge"], f" · {sk['kaynak']}" if sk.get("kaynak") else "")
         stt = MaiSTTService(api_key=sk["anahtar"], region=sk["bolge"])
@@ -567,8 +609,14 @@ async def _run_bot(
             + (kriz_talimati(kriz) if kriz else alarm_talimati(alarm) if alarm else "")
         )
 
+    ozel_llm = (agent.get("_kaynak") or {}).get("llm_ozel")
+
     def devir_llm_ayari(ag: dict, talimat: str) -> AnthropicLLMService.Settings:
         """Devirde LLM'e uygulanacak ayar farkı: model, talimat ve (varsa) efor / azami token."""
+        if ozel_llm:  # özel sunucu: alt agent aynı sunucunun modeliyle konuşur; yalnızca talimat değişir
+            o2 = (ag.get("_kaynak") or {}).get("llm_ozel")
+            ayni = o2 and o2["base_url"] == ozel_llm["base_url"]
+            return OpenAILLMService.Settings(system_instruction=talimat, **({"model": o2["model"]} if ayni else {}))
         la = ag.get("llm") or {}
         return AnthropicLLMService.Settings(
             model=ag["model"],
@@ -577,7 +625,15 @@ async def _run_bot(
             **({"max_tokens": int(la["max_token"])} if la.get("max_token") else {}),
         )
 
-    llm = YedekliAnthropicLLM(
+    if ozel_llm:
+        logger.info("Dil modeli: özel sunucu {} · {}", ozel_llm["model"], ozel_llm["kaynak"])
+    llm = OpenAILLMService(
+        api_key=ozel_llm["anahtar"], base_url=ozel_llm["base_url"],
+        settings=OpenAILLMService.Settings(
+            model=ozel_llm["model"], system_instruction=agent_talimati(agent),
+            **({"max_tokens": int(llm_ayari["max_token"])} if llm_ayari.get("max_token") else {}),
+        ),
+    ) if ozel_llm else YedekliAnthropicLLM(
         api_key=(agent.get("_kaynak") or {}).get("llm_anahtar") or ayar("ANTHROPIC_API_KEY"),
         settings=AnthropicLLMService.Settings(
             model=agent["model"],
@@ -595,12 +651,12 @@ async def _run_bot(
     tts_modu = ayar("AZURE_TTS_MODU", "akis").lower()
     tts_sinifi = AzureHttpTTSService if tts_modu == "http" else AzureTTSService
     tk = tts_ayari_coz(agent)
-    ses, gemini = tk["ses"], tk["tur"] == "gemini"
+    ses, gemini, ozel_tts = tk["ses"], tk["tur"] == "gemini", tk["tur"] == "openai"
     tts_yedek = (agent.get("_kaynak") or {}).get("tts_yedek") if gemini else None
     if gemini:
         logger.info("Seslendirme: Google {} / {}{}{}", tk["model"], ses, f" · {tk['kaynak']}" if tk.get("kaynak") else "",
                     f" · yedek: {tts_yedek['ses']}" if tts_yedek else "")
-    else:
+    elif not ozel_tts:
         logger.info("Seslendirme: {} ({}){}", ses, "http, cümle cümle" if tts_modu == "http" else "akış",
                     f" · {tk['kaynak']}" if tk.get("kaynak") else "")
 
@@ -611,9 +667,16 @@ async def _run_bot(
         return kaynaklar.sozluk_uygula(metin, tk.get("sozluk"))
 
     donusumler = {"text_transforms": [("*", telaffuz)]} if tk.get("sozluk") else {}
+    if ozel_tts:
+        logger.info("Seslendirme: özel sunucu {} / {} · {}", tk["model"], ses, tk.get("kaynak"))
     tts = (
         None
         if metin_modu
+        else OzelTTSService(
+            api_key=tk["anahtar"], base_url=tk["base_url"],
+            settings=OpenAITTSService.Settings(model=tk["model"], voice=ses), **donusumler,
+        )
+        if ozel_tts
         else YedekliGeminiTTS(
             api_key=tk["anahtar"],
             yedek=tts_yedek,
@@ -677,6 +740,8 @@ async def _run_bot(
                 # Ses yalnızca aynı sağlayıcı hesabı içinde değiştirilebilir (Azure ↔ Gemini geçişi yok)
                 None
                 if (t2 := tts_ayari_coz(ag))["tur"] != tk["tur"] or t2.get("anahtar") != tk.get("anahtar")
+                else OpenAITTSService.Settings(voice=t2["ses"])
+                if ozel_tts
                 else GeminiTTSService.Settings(voice=t2["ses"])
                 if gemini
                 else tts_sinifi.Settings(voice=t2["ses"], force_locale=not t2["ses"].startswith("tr-TR"))
@@ -763,7 +828,7 @@ async def _run_bot(
     gecikme = UserBotLatencyObserver()
     sayac = KullanimSayaci()  # token, ses süresi, karakter → maliyet
     sayac.stt_turu = None if metin_modu else stt_turu
-    sayac.tts_turu = "gemini" if gemini else "azure"
+    sayac.tts_turu = "gemini" if gemini else "ozel" if ozel_tts else "azure"
 
     @gecikme.event_handler("on_latency_measured")
     async def on_latency_measured(observer, saniye: float):

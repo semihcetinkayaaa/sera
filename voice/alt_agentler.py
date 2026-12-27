@@ -349,6 +349,8 @@ class Devirci:
             "Gerekirse araçlarını kullan; sonucu kısa, olgusal ve Türkçe yaz. Veri uydurma."
         )
         mesajlar: list[dict[str, Any]] = [{"role": "user", "content": gorev}]
+        if str(ag.get("model") or "").startswith("k"):  # özel sunucu modeli (k<kaynak>:<model>)
+            return "Bu alt agent özel sunucu modeli kullanıyor; araç olarak çalıştırma şimdilik yalnızca Claude modelleriyle destekleniyor."
         istemci = self._istemci_al()
         for _ in range(ALT_AJAN_TUR_SINIRI):
             y = await istemci.messages.create(
