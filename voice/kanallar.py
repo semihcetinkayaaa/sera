@@ -267,6 +267,7 @@ WIDGET_ALANLARI = (
     "karsilama",
     "renk",
     "ekran_goruntusu",
+    "sayfa_okuma",
     "gunluk_sinir",
 )
 _ALAN = re.compile(
@@ -329,6 +330,9 @@ class KanalGirdi(BaseModel):
     widget_karsilama: str = Field(default="Merhaba! Size nasıl yardımcı olabilirim?", max_length=300)
     widget_renk: str = Field(default="#4F46E5", pattern=r"^#[0-9a-fA-F]{6}$")
     widget_ekran: bool = Field(default=True, description="Ekran görüntüsü düğmesi")
+    widget_sayfa_okuma: bool = Field(
+        default=True, description="Sayfa yapısını okuma ve öğeleri sayfada işaretleme"
+    )
     widget_gunluk_sinir: int = Field(default=300, ge=10, le=100000, description="Müşteri modu: günlük mesaj")
     widget_anahtar_yenile: bool = Field(
         default=False, description="Gömme anahtarını yenile (eski kod çalışmaz)"
@@ -512,6 +516,7 @@ def _ayarlar(g: KanalGirdi) -> dict[str, Any]:
             "karsilama": g.widget_karsilama,
             "renk": g.widget_renk,
             "ekran_goruntusu": g.widget_ekran,
+            "sayfa_okuma": g.widget_sayfa_okuma,
             "gunluk_sinir": g.widget_gunluk_sinir,
         }
     if g.tur == "teams":

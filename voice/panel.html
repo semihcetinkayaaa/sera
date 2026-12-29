@@ -926,6 +926,7 @@ settings:
               </div>
               <div><label for="knWidgetKarsilama">Karşılama mesajı</label><input id="knWidgetKarsilama" maxlength="300" placeholder="Merhaba! Size nasıl yardımcı olabilirim?"></div>
               <label class="onay" style="margin:0"><input type="checkbox" id="knWidgetEkran" checked> 📷 Ekran görüntüsü düğmesi (Chrome ve Edge'de; Safari'de görünmez)</label>
+              <label class="onay" style="margin:0"><input type="checkbox" id="knWidgetSayfa" checked> 📍 Sayfayı okuma ve öğeleri sayfada gösterme (form alanlarına yazılanlar hiç okunmaz; <code>data-sera-gizle</code> ile işaretlenen bölümler atlanır)</label>
               <div id="knWidgetKodKap" class="gizli" style="display:grid;gap:6px">
                 <label for="knWidgetKod">Gömme kodu — sitenin her sayfasında &lt;/body&gt;'den hemen önce</label>
                 <textarea id="knWidgetKod" rows="2" readonly spellcheck="false" style="font-family:ui-monospace,monospace;font-size:12px"></textarea>
@@ -2233,6 +2234,7 @@ settings:
     $("knWidgetBaslik").value = wg.baslik || "SERA"; $("knWidgetKarsilama").value = wg.karsilama || "";
     $("knWidgetRenk").value = (wg.renk || "#4F46E5").toLowerCase(); $("knWidgetSinir").value = wg.gunluk_sinir || 300;
     $("knWidgetEkran").checked = wg.ekran_goruntusu !== false;
+    $("knWidgetSayfa").checked = wg.sayfa_okuma !== false;
     $("knWidgetKod").value = wg.gomme_kodu || ""; $("knWidgetDeneme").href = wg.deneme_adresi || "#";
     goster($("knWidgetKodKap"), !!wg.anahtar);
     knWidgetModNotu();
@@ -2324,7 +2326,7 @@ settings:
     if (ortak.tur === "widget") return { tur: "widget", ad: ortak.ad, aktif: ortak.aktif,
       widget_mod: $("knWidgetMod").value, agent_id: Number($("knWidgetAgent").value) || null, widget_alanlar: satirlar("knWidgetAlanlar"),
       widget_baslik: $("knWidgetBaslik").value.trim() || "SERA", widget_karsilama: $("knWidgetKarsilama").value.trim() || "Merhaba! Size nasıl yardımcı olabilirim?",
-      widget_renk: $("knWidgetRenk").value, widget_ekran: $("knWidgetEkran").checked, widget_gunluk_sinir: Number($("knWidgetSinir").value) || 300 };
+      widget_renk: $("knWidgetRenk").value, widget_ekran: $("knWidgetEkran").checked, widget_sayfa_okuma: $("knWidgetSayfa").checked, widget_gunluk_sinir: Number($("knWidgetSinir").value) || 300 };
     if (ortak.tur === "teams") return { tur: "teams", ad: ortak.ad, aktif: ortak.aktif,
       teams_app_id: $("knTeamsApp").value.trim(), teams_tenant_id: $("knTeamsTenant").value.trim(),
       teams_sifre: $("knTeamsSifre").value.trim() || null, teams_web_chat: $("knTeamsWeb").checked,

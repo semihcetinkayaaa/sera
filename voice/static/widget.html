@@ -31,10 +31,13 @@
   .yaziyor i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--soluk); margin: 0 2px; animation: z 1.2s infinite ease-in-out; }
   .yaziyor i:nth-child(2) { animation-delay: .15s; } .yaziyor i:nth-child(3) { animation-delay: .3s; }
   @keyframes z { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
-  #onizleme { display: flex; gap: 8px; align-items: center; padding: 8px 12px 0; }
-  #onizleme img { height: 56px; border-radius: 6px; border: 1px solid var(--kenar); }
-  #onizleme small { flex: 1; color: var(--soluk); font-size: 12px; }
-  #onizleme button { border: 0; background: #eee; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; }
+  #serit { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #fff7ed; border-top: 1px solid #fed7aa; }
+  #serit img { height: 40px; border-radius: 5px; border: 1px solid #fed7aa; background: #fff; }
+  #serit small { flex: 1; color: #9a3412; font-size: 12px; line-height: 1.35; }
+  #serit small b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #dc2626; margin-right: 5px; vertical-align: 1px; animation: z 1.6s infinite; }
+  #serit button { border: 1px solid #fdba74; background: #fff; color: #9a3412; border-radius: 9px; padding: 5px 10px; cursor: pointer; font: inherit; font-weight: 700; font-size: 12px; }
+  .dugme.ikincil[aria-pressed="true"] { background: #fee2e2; box-shadow: inset 0 0 0 2px #fca5a5; }
+  .goster { display: inline-block; margin-top: 6px; border: 1px solid var(--kenar); background: #fffbeb; color: #92400e; border-radius: 9px; padding: 4px 9px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; }
   form#yaz { display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px 12px; border-top: 1px solid var(--kenar); background: #fff; }
   textarea { flex: 1; resize: none; border: 1px solid var(--kenar); border-radius: 12px; padding: 9px 11px; font: inherit; max-height: 120px; min-height: 40px; outline: none; }
   textarea:focus, input:focus { border-color: var(--renk); box-shadow: 0 0 0 3px color-mix(in srgb, var(--renk) 18%, transparent); }
@@ -69,9 +72,9 @@
   </form>
   <div id="sohbet" class="gizli" style="display:flex;flex-direction:column;flex:1;min-height:0">
     <div id="akis" aria-live="polite"></div>
-    <div id="onizleme" class="gizli"><img id="onizlemeResim" alt="Gönderilecek ekran görüntüsü"><small>Bu görüntü yalnızca bu mesajla SERA'ya gönderilir, saklanmaz.</small><button type="button" id="onizlemeSil" aria-label="Görüntüyü kaldır">✕</button></div>
+    <div id="serit" class="gizli" role="status"><img id="seritResim" alt="Paylaşılan ekranın son görüntüsü"><small><b>Ekran paylaşılıyor</b><br>Her mesajınızla o anki görüntü gönderilir, saklanmaz.</small><button type="button" id="durdur">Durdur</button></div>
     <form id="yaz">
-      <button type="button" class="dugme ikincil" id="ekran" title="Sayfanın ekran görüntüsünü ekle" aria-label="Ekran görüntüsü ekle">📷</button>
+      <button type="button" class="dugme ikincil" id="ekran" title="Ekranı paylaş" aria-label="Ekranı paylaş" aria-pressed="false">📷</button>
       <textarea id="metin" rows="1" placeholder="Mesajınızı yazın…" maxlength="4000" aria-label="Mesaj"></textarea>
       <button type="submit" class="dugme ana" id="gonder" aria-label="Gönder">➤</button>
     </form>
@@ -86,7 +89,7 @@
   const $ = (id) => document.getElementById(id);
   const API = "/api/v1/widget/" + encodeURIComponent(Y.anahtar);
   const DEPO = "sera_widget_" + Y.anahtar;
-  let sayfa = { url: "", baslik: "" }, gorsel = null, mesgul = false;
+  let sayfa = { url: "", baslik: "" }, paylasim = null, mesgul = false;
   const depo = (() => { try { return JSON.parse(localStorage.getItem(DEPO) || "{}"); } catch { return {}; } })();
   const kaydet = () => { try { localStorage.setItem(DEPO, JSON.stringify(depo)); } catch {} };
   const ust = (m) => { if (window.parent !== window) window.parent.postMessage(m, "*"); }; // yalnızca denetim mesajları, veri yok
@@ -101,7 +104,23 @@
     const m = e.data || {};
     if (m.tur === "sayfa") sayfa = { url: String(m.url || "").slice(0, 2000), baslik: String(m.baslik || "").slice(0, 300) };
     if (m.tur === "acildi" && !$("sohbet").classList.contains("gizli")) $("metin").focus();
+    if (m.tur === "yapi" && yapiBekleyen.has(m.no)) {
+      yapiBekleyen.get(m.no)(typeof m.metin === "string" && m.metin ? m.metin.slice(0, 13900) : null);
+      yapiBekleyen.delete(m.no);
+    }
   });
+  // Sayfa yapısı özeti: yükleyiciden (sayfanın kendisinden) istenir; gelmezse mesaj özetsiz gider
+  let yapiNo = 0;
+  const yapiBekleyen = new Map();
+  function yapiIste() {
+    if (!Y.yapi || window.parent === window) return Promise.resolve(null);
+    return new Promise((coz) => {
+      const no = ++yapiNo;
+      const sure = setTimeout(() => { yapiBekleyen.delete(no); coz(null); }, 800);
+      yapiBekleyen.set(no, (v) => { clearTimeout(sure); coz(v); });
+      ust({ tur: "yapi_iste", no });
+    });
+  }
   $("kapat").addEventListener("click", () => ust({ tur: "kapat" }));
 
   // ---------------------------------------------------------------- mesaj çizimi (güvenli: yalnızca textContent)
@@ -114,11 +133,17 @@
       else hedef.append(document.createTextNode(p));
     }
   }
-  function balon(kim, metin, resim) {
+  function balon(kim, metin, resim, isaretler) {
     const d = document.createElement("div");
     d.className = "m " + kim;
     if (resim) { const i = document.createElement("img"); i.src = resim; i.alt = "Gönderilen ekran görüntüsü"; d.append(i); }
     satirCiz(d, (metin || "").replace(/^#+\s*/gm, "").replace(/^\s*[-*]\s+/gm, "• "));
+    if (isaretler && isaretler.length) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "goster"; b.textContent = "📍 Sayfada göster";
+      b.addEventListener("click", () => ust({ tur: "isaretle", ogeler: isaretler }));
+      d.append(document.createElement("br"), b);
+    }
     $("akis").append(d);
     $("akis").scrollTop = $("akis").scrollHeight;
     return d;
@@ -177,7 +202,7 @@
     delete depo.token; delete depo.mesajlar; delete depo.sohbet; kaydet(); girisAc();
   });
   $("yeni").addEventListener("click", () => {
-    depo.sohbet = crypto.randomUUID(); depo.mesajlar = []; kaydet(); gorselKaldir(); gecmisCiz(); $("metin").focus();
+    depo.sohbet = crypto.randomUUID(); depo.mesajlar = []; kaydet(); gecmisCiz(); $("metin").focus();
   });
 
   // ---------------------------------------------------------------- ekran görüntüsü (tarayıcının paylaşım izniyle)
@@ -202,7 +227,33 @@
     await bekle(500);
     return video;
   }
-  async function ekranAl() {
+  // Paylaşım bir kez açılır; her mesajda widget gizlenip o anki kare alınır
+  async function kareAl() {
+    if (!paylasim) return null;
+    ust({ tur: "gizlen" });
+    try {
+      await bekle(350); // widget gizlensin, sayfa yeniden çizilsin
+      const kare = await yeniKare(paylasim.iz, paylasim.akis);
+      const g = kare.width || kare.videoWidth, y = kare.height || kare.videoHeight;
+      if (!g || !y) throw new Error("görüntü boş");
+      const oran = Math.min(1, 1568 / Math.max(g, y));
+      const tuval = document.createElement("canvas");
+      tuval.width = Math.round(g * oran); tuval.height = Math.round(y * oran);
+      tuval.getContext("2d").drawImage(kare, 0, 0, tuval.width, tuval.height);
+      if (kare.close) kare.close();
+      if (kare.srcObject) { kare.pause(); kare.srcObject = null; }
+      const veri = tuval.toDataURL("image/jpeg", 0.85);
+      $("seritResim").src = veri;
+      return veri;
+    } finally { ust({ tur: "goster" }); }
+  }
+  function paylasimBitir() {
+    if (paylasim) paylasim.akis.getTracks().forEach((t) => t.stop());
+    paylasim = null;
+    $("serit").classList.add("gizli"); $("seritResim").removeAttribute("src");
+    $("ekran").setAttribute("aria-pressed", "false"); $("ekran").title = "Ekranı paylaş"; $("ekran").setAttribute("aria-label", "Ekranı paylaş");
+  }
+  async function paylasimBaslat() {
     let akis;
     try {
       akis = await navigator.mediaDevices.getDisplayMedia({
@@ -214,32 +265,17 @@
       return;
     }
     const iz = akis.getVideoTracks()[0];
-    try {
-      ust({ tur: "gizlen" });
-      await bekle(400); // widget gizlensin, sayfa yeniden çizilsin
-      const kare = await yeniKare(iz, akis);
-      const g = kare.width, y = kare.height;
-      if (!g || !y) throw new Error("görüntü boş");
-      const oran = Math.min(1, 1568 / Math.max(g, y));
-      const tuval = document.createElement("canvas");
-      tuval.width = Math.round(g * oran); tuval.height = Math.round(y * oran);
-      tuval.getContext("2d").drawImage(kare, 0, 0, tuval.width, tuval.height);
-      if (kare.close) kare.close();
-      gorsel = tuval.toDataURL("image/jpeg", 0.85);
-      const yuzey = iz.getSettings ? iz.getSettings().displaySurface : "";
-      $("onizlemeResim").src = gorsel; $("onizleme").classList.remove("gizli");
-      if (yuzey && yuzey !== "browser") balon("hata", "Dikkat: sekme yerine " + (yuzey === "monitor" ? "tüm ekran" : "bir pencere") + " paylaşıldı. Göndermeden önce önizlemeye bakın.");
-    } catch (e) {
-      balon("hata", "Ekran görüntüsü alınamadı: " + (e.message || e));
-    } finally {
-      akis.getTracks().forEach((t) => t.stop());
-      ust({ tur: "goster" });
-      $("metin").focus();
-    }
+    paylasim = { akis, iz };
+    iz.addEventListener("ended", paylasimBitir); // tarayıcının "Paylaşımı durdur" çubuğu
+    $("serit").classList.remove("gizli");
+    $("ekran").setAttribute("aria-pressed", "true"); $("ekran").title = "Ekran paylaşımını durdur"; $("ekran").setAttribute("aria-label", "Ekran paylaşımını durdur");
+    const yuzey = iz.getSettings ? iz.getSettings().displaySurface : "";
+    if (yuzey && yuzey !== "browser") balon("hata", "Dikkat: sekme yerine " + (yuzey === "monitor" ? "tüm ekran" : "bir pencere") + " paylaşılıyor. Yalnızca bu sekmeyi paylaşmak için Durdur'a basıp tekrar deneyin.");
+    try { await kareAl(); } catch (e) { balon("hata", "Ekran görüntüsü alınamadı: " + (e.message || e)); paylasimBitir(); }
+    $("metin").focus();
   }
-  function gorselKaldir() { gorsel = null; $("onizleme").classList.add("gizli"); $("onizlemeResim").removeAttribute("src"); }
-  $("ekran").addEventListener("click", ekranAl);
-  $("onizlemeSil").addEventListener("click", gorselKaldir);
+  $("ekran").addEventListener("click", () => (paylasim ? paylasimBitir() : paylasimBaslat()));
+  $("durdur").addEventListener("click", () => { paylasimBitir(); $("metin").focus(); });
 
   // ---------------------------------------------------------------- gönder
   $("metin").addEventListener("input", () => { const t = $("metin"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 120) + "px"; });
@@ -247,17 +283,22 @@
   $("yaz").addEventListener("submit", async (e) => {
     e.preventDefault();
     const metin = $("metin").value.trim();
-    if (mesgul || (!metin && !gorsel)) return;
+    if (mesgul || (!metin && !paylasim)) return;
     mesgul = true; $("gonder").disabled = true; $("ekran").disabled = true;
-    const g = gorsel;
+    $("metin").value = ""; $("metin").style.height = "auto";
+    const yapi = await yapiIste();
+    let g = null;
+    try { g = await kareAl(); } catch (e) { balon("hata", "Ekran görüntüsü alınamadı, mesaj görüntüsüz gidiyor: " + (e.message || e)); }
     balon("ben", metin || "Bu ekranda ne görüyorsun?", g);
     hatirla("ben", metin || "Bu ekranda ne görüyorsun?", g);
-    $("metin").value = ""; $("metin").style.height = "auto"; gorselKaldir();
     const yz = document.createElement("div"); yz.className = "yaziyor"; yz.innerHTML = "<i></i><i></i><i></i>";
     $("akis").append(yz); $("akis").scrollTop = $("akis").scrollHeight;
     try {
-      const v = await istek("/mesaj", { metin, gorsel: g, sayfa, sohbet: depo.sohbet || "" });
-      yz.remove(); balon("sera", v.cevap); hatirla("sera", v.cevap); ust({ tur: "yeni_mesaj" });
+      const v = await istek("/mesaj", { metin, gorsel: g, sayfa, yapi, sohbet: depo.sohbet || "" });
+      const isaretler = Array.isArray(v.isaretler) ? v.isaretler.slice(0, 3) : [];
+      yz.remove(); balon("sera", v.cevap, null, isaretler); hatirla("sera", v.cevap);
+      if (isaretler.length) ust({ tur: "isaretle", ogeler: isaretler });
+      ust({ tur: "yeni_mesaj" });
     } catch (err) {
       yz.remove();
       if (err.durum === 401) { delete depo.token; kaydet(); if (Y.mod === "ic") { girisAc(); return; } await basla(); }
@@ -266,7 +307,7 @@
   });
 
   basla();
-  ust({ tur: "hazir", renk: Y.renk });
+  ust({ tur: "hazir", renk: Y.renk, yapi: !!Y.yapi });
 })();
 </script>
 </body>

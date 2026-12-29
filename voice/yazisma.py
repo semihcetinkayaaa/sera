@@ -76,11 +76,14 @@ async def yazili_cevap(
     kanal_adi: str,
     *,
     gorsel: tuple[str, str] | None = None,
+    baglam: str | None = None,
     mcp: bool = True,
 ) -> tuple[str, dict[str, Any]]:
     """Bir yazılı mesajın cevabı. gecmis: önceki mesajlar (Claude biçiminde, user ile başlar).
     kalem: maliyet kaleminin öneki (slack_llm, teams_llm); kanal_adi: talimatta geçen ad (Slack, Teams).
     gorsel: (media_type, base64) ekran görüntüsü, yalnızca bu mesajla gönderilir (geçmişe girmez).
+    baglam: kullanıcının bulunduğu sayfanın metin özeti gibi veri; yalnızca bu mesajla gider, guard'dan
+    geçmez (kullanıcının yazdığı değil) ve talimat olarak değil veri olarak işaretlenir.
     mcp=False: agent'ın MCP (ops) araçları verilmez; yalnızca bilgi tabanı ve skill'ler (müşteri sohbeti)."""
     from guardlar import Denetci, hazir_cumle
 
@@ -107,11 +110,18 @@ async def yazili_cevap(
             for f in semalar
         ]
         icerik: Any = temiz
-        if gorsel:
-            icerik = [
-                {"type": "image", "source": {"type": "base64", "media_type": gorsel[0], "data": gorsel[1]}},
-                {"type": "text", "text": temiz},
-            ]
+        if gorsel or baglam:
+            icerik = []
+            if gorsel:
+                icerik.append(
+                    {
+                        "type": "image",
+                        "source": {"type": "base64", "media_type": gorsel[0], "data": gorsel[1]},
+                    }
+                )
+            if baglam:
+                icerik.append({"type": "text", "text": baglam})
+            icerik.append({"type": "text", "text": temiz})
         mesajlar = list(gecmis) + [{"role": "user", "content": icerik}]
         if mesajlar[0]["role"] != "user":
             mesajlar = [{"role": "user", "content": icerik}]
