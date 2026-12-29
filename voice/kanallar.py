@@ -268,6 +268,8 @@ WIDGET_ALANLARI = (
     "renk",
     "ekran_goruntusu",
     "sayfa_okuma",
+    "ses",
+    "ses_dk",
     "gunluk_sinir",
 )
 _ALAN = re.compile(
@@ -333,6 +335,8 @@ class KanalGirdi(BaseModel):
     widget_sayfa_okuma: bool = Field(
         default=True, description="Sayfa yapısını okuma ve öğeleri sayfada işaretleme"
     )
+    widget_ses: bool = Field(default=False, description="📞 Sesli görüşme (tarayıcı mikrofonuyla)")
+    widget_ses_dk: int = Field(default=5, ge=1, le=30, description="Sesli görüşmenin en uzun süresi (dakika)")
     widget_gunluk_sinir: int = Field(default=300, ge=10, le=100000, description="Müşteri modu: günlük mesaj")
     widget_anahtar_yenile: bool = Field(
         default=False, description="Gömme anahtarını yenile (eski kod çalışmaz)"
@@ -517,6 +521,8 @@ def _ayarlar(g: KanalGirdi) -> dict[str, Any]:
             "renk": g.widget_renk,
             "ekran_goruntusu": g.widget_ekran,
             "sayfa_okuma": g.widget_sayfa_okuma,
+            "ses": g.widget_ses,
+            "ses_dk": g.widget_ses_dk,
             "gunluk_sinir": g.widget_gunluk_sinir,
         }
     if g.tur == "teams":

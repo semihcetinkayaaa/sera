@@ -37,6 +37,19 @@
   #serit small b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #dc2626; margin-right: 5px; vertical-align: 1px; animation: z 1.6s infinite; }
   #serit button { border: 1px solid #fdba74; background: #fff; color: #9a3412; border-radius: 9px; padding: 5px 10px; cursor: pointer; font: inherit; font-weight: 700; font-size: 12px; }
   .dugme.ikincil[aria-pressed="true"] { background: #fee2e2; box-shadow: inset 0 0 0 2px #fca5a5; }
+  #cagri { padding: 12px 14px 14px; border-top: 1px solid var(--kenar); background: #fff; display: grid; gap: 10px; }
+  #cagri .ust { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  #cagri .ust b { flex: 1; }
+  #cagri .ust b::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #16a34a; margin-right: 7px; vertical-align: 0; animation: z 1.6s infinite; }
+  #cagri.baglaniyor .ust b::before { background: #f59e0b; }
+  #cagriSure { font-variant-numeric: tabular-nums; color: var(--soluk); font-size: 12px; }
+  #cagri .duzey { height: 6px; border-radius: 6px; background: #eef0f4; overflow: hidden; }
+  #cagriDuzey { display: block; height: 100%; width: 0; background: var(--renk); transition: width .08s linear; }
+  #cagri .dugmeler { display: flex; gap: 8px; }
+  #cagri .dugmeler .dugme { flex: 1; }
+  .dugme.kirmizi { background: #dc2626; color: #fff; }
+  .m.ses::before { content: "🎙️ "; }
+  .m.sistem { align-self: center; background: transparent; color: var(--soluk); font-size: 12px; padding: 2px 8px; }
   .goster { display: inline-block; margin-top: 6px; border: 1px solid var(--kenar); background: #fffbeb; color: #92400e; border-radius: 9px; padding: 4px 9px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; }
   form#yaz { display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px 12px; border-top: 1px solid var(--kenar); background: #fff; }
   textarea { flex: 1; resize: none; border: 1px solid var(--kenar); border-radius: 12px; padding: 9px 11px; font: inherit; max-height: 120px; min-height: 40px; outline: none; }
@@ -58,6 +71,7 @@
   <header>
     <div class="logo" aria-hidden="true">S</div>
     <div class="ad"><b id="baslik">SERA</b><small id="alt">Çevrimiçi</small></div>
+    <button type="button" id="ara" class="gizli" title="Sesli görüş" aria-label="Sesli görüşme başlat">📞</button>
     <button type="button" id="yeni" title="Yeni sohbet" aria-label="Yeni sohbet">↺</button>
     <button type="button" id="cikisDugme" class="gizli" title="Çıkış" aria-label="Çıkış">⎋</button>
     <button type="button" id="kapat" title="Kapat" aria-label="Kapat">✕</button>
@@ -78,6 +92,11 @@
       <textarea id="metin" rows="1" placeholder="Mesajınızı yazın…" maxlength="4000" aria-label="Mesaj"></textarea>
       <button type="submit" class="dugme ana" id="gonder" aria-label="Gönder">➤</button>
     </form>
+    <div id="cagri" class="gizli" role="region" aria-label="Sesli görüşme">
+      <div class="ust"><b id="cagriDurum">Bağlanıyor…</b><span id="cagriSure"></span></div>
+      <div class="duzey" aria-hidden="true"><i id="cagriDuzey"></i></div>
+      <div class="dugmeler"><button type="button" class="dugme ikincil" id="cagriSessiz" style="font-size:14px">Sessize al</button><button type="button" class="dugme kirmizi" id="cagriBitir">Görüşmeyi bitir</button></div>
+    </div>
     <div class="not" id="altNot">SERA bir yapay zekâ asistanıdır; yanılabilir.</div>
   </div>
 </div>
@@ -96,6 +115,7 @@
 
   document.documentElement.style.setProperty("--renk", /^#[0-9a-fA-F]{6}$/.test(Y.renk || "") ? Y.renk : "#4F46E5");
   $("baslik").textContent = Y.baslik || "SERA";
+  const sesVar = !!Y.ses && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && typeof AudioWorkletNode === "function";
   const ekranVar = Y.ekran && navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === "function";
   if (!ekranVar) $("ekran").classList.add("gizli");
 
@@ -151,18 +171,21 @@
   function gecmisCiz() {
     $("akis").replaceChildren();
     balon("sera", Y.karsilama || "Merhaba! Size nasıl yardımcı olabilirim?");
-    for (const m of depo.mesajlar || []) balon(m.k, m.t + (m.g ? "\n📷 ekran görüntüsü" : ""));
+    for (const m of depo.mesajlar || []) {
+      const d = balon(m.k, m.t + (m.g ? "\n📷 ekran görüntüsü" : ""));
+      if (m.s) d.classList.add(m.k === "sistem" ? "sistem" : "ses");
+    }
   }
-  function hatirla(k, t, g) {
-    depo.mesajlar = [...(depo.mesajlar || []), { k, t, g: !!g }].slice(-40);
+  function hatirla(k, t, g, s) {
+    depo.mesajlar = [...(depo.mesajlar || []), { k, t, g: !!g, ...(s ? { s: true } : {}) }].slice(-40);
     kaydet();
   }
 
   // ---------------------------------------------------------------- oturum
-  async function istek(yol, govde, yontem) {
+  async function istek(yol, govde, yontem, ekBaslik) {
     const r = await fetch(API + yol, {
       method: yontem || (govde ? "POST" : "GET"),
-      headers: { "Content-Type": "application/json", ...(depo.token ? { Authorization: "Bearer " + depo.token } : {}) },
+      headers: { "Content-Type": "application/json", ...(depo.token ? { Authorization: "Bearer " + depo.token } : {}), ...(ekBaslik || {}) },
       body: govde ? JSON.stringify(govde) : undefined,
     });
     const v = r.status === 204 ? null : await r.json().catch(() => ({}));
@@ -173,6 +196,7 @@
     $("giris").classList.add("gizli"); $("sohbet").classList.remove("gizli");
     $("alt").textContent = ad ? "Giriş: " + ad : "Çevrimiçi";
     $("cikisDugme").classList.toggle("gizli", Y.mod !== "ic");
+    $("ara").classList.toggle("gizli", !sesVar);
     if (!depo.sohbet) { depo.sohbet = crypto.randomUUID(); kaydet(); }
     gecmisCiz();
   }
@@ -202,6 +226,7 @@
     delete depo.token; delete depo.mesajlar; delete depo.sohbet; kaydet(); girisAc();
   });
   $("yeni").addEventListener("click", () => {
+    if (ses) return;
     depo.sohbet = crypto.randomUUID(); depo.mesajlar = []; kaydet(); gecmisCiz(); $("metin").focus();
   });
 
@@ -283,7 +308,7 @@
   $("yaz").addEventListener("submit", async (e) => {
     e.preventDefault();
     const metin = $("metin").value.trim();
-    if (mesgul || (!metin && !paylasim)) return;
+    if (mesgul || ses || (!metin && !paylasim)) return;
     mesgul = true; $("gonder").disabled = true; $("ekran").disabled = true;
     $("metin").value = ""; $("metin").style.height = "auto";
     const yapi = await yapiIste();
@@ -305,6 +330,127 @@
       balon("hata", err.message);
     } finally { mesgul = false; $("gonder").disabled = false; $("ekran").disabled = false; }
   });
+
+  // ---------------------------------------------------------------- 📞 sesli görüşme (mikrofon, WebSocket + PCM)
+  // Protokol (sunucu: tarayici.TarayiciSerializer): giden 16 kHz / gelen 24 kHz, 16 bit tek kanal PCM;
+  // {"tur":"kes"} = kullanıcı sözü kesti, çalan sesi durdur. Konuşulanlar dökümden sohbete yazılır.
+  let ses = null;
+  const ikiHane = (n) => String(n).padStart(2, "0");
+  const sureMetni = (sn) => ikiHane(Math.floor(sn / 60)) + ":" + ikiHane(Math.floor(sn % 60));
+  function cagriGoster(acik) {
+    $("cagri").classList.toggle("gizli", !acik); $("yaz").classList.toggle("gizli", acik); $("serit").classList.toggle("gizli", acik || !paylasim);
+    $("ara").disabled = acik; $("yeni").disabled = acik;
+  }
+  function cagriDurum(metin, baglaniyor) { $("cagriDurum").textContent = metin; $("cagri").classList.toggle("baglaniyor", !!baglaniyor); }
+  async function sesBaslat() {
+    if (ses || mesgul) return;
+    let akis;
+    try {
+      akis = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch {
+      return balon("hata", "Mikrofon izni verilmedi. Adres çubuğundaki simgeden bu siteye mikrofon izni verip tekrar deneyin.");
+    }
+    const ctx = new AudioContext();
+    cagriGoster(true); cagriDurum("Bağlanıyor…", true); $("cagriSure").textContent = ""; $("cagriDuzey").style.width = "0";
+    ses = { ctx, akis, ws: null, sonraki: 0, kaynaklar: new Set(), sessiz: false, basla: 0, yazilan: 0, sayac: null, yokla: null, bitti: false };
+    try {
+      await ctx.audioWorklet.addModule("/panel/panel_ses.js");
+      const v = await istek("/ses", { sayfa, sohbet: depo.sohbet || "" });
+      if (!ses) return; // bu arada vazgeçildi
+      Object.assign(ses, { gid: v.gorusme_id, gizli: v.gizli, azami: v.azami_sn });
+      const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + v.ses_yolu);
+      ws.binaryType = "arraybuffer"; ses.ws = ws;
+      const kaynak = ctx.createMediaStreamSource(akis);
+      const isleyici = new AudioWorkletNode(ctx, "mikrofon-isleyici");
+      kaynak.connect(isleyici); ses.isleyici = isleyici;
+      isleyici.port.onmessage = (m) => {
+        if (!ses || !ses.ws || ses.ws.readyState !== WebSocket.OPEN) return;
+        $("cagriDuzey").style.width = Math.min(100, Math.round((ses.sessiz ? 0 : m.data.duzey) * 400)) + "%";
+        if (!ses.sessiz) ses.ws.send(m.data.ses);
+      };
+      ws.onopen = () => {
+        if (!ses) return;
+        ses.basla = Date.now(); cagriDurum("Bağlandı, konuşabilirsiniz");
+        balon("sistem", "📞 Sesli görüşme başladı").classList.add("sistem");
+        ses.sayac = setInterval(() => { if (ses && ses.basla) $("cagriSure").textContent = sureMetni((Date.now() - ses.basla) / 1000) + " / " + sureMetni(ses.azami); }, 500);
+        ses.yokla = setInterval(dokumYokla, 1500);
+      };
+      ws.onmessage = (m) => (typeof m.data === "string" ? sesKomut(m.data) : sesCal(m.data));
+      ws.onclose = (e) => sesBitir(e.code === 4008 ? "Görüşme süresi doldu" : e.code === 4003 ? "Bağlantı reddedildi" : "Görüşme bitti");
+      ws.onerror = () => sesBitir("Bağlantı kesildi");
+    } catch (err) {
+      sesBitir(null);
+      if (err.durum === 401) { delete depo.token; kaydet(); if (Y.mod === "ic") return girisAc(); await basla(); }
+      balon("hata", err.message || "Sesli görüşme başlatılamadı");
+    }
+  }
+  function sesCal(tampon) {
+    if (!ses || ses.bitti) return;
+    const pcm = new Int16Array(tampon);
+    if (!pcm.length) return;
+    const buf = ses.ctx.createBuffer(1, pcm.length, 24000);
+    const veri = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) veri[i] = pcm[i] / 0x8000;
+    const src = ses.ctx.createBufferSource();
+    src.buffer = buf; src.connect(ses.ctx.destination);
+    const simdi = ses.ctx.currentTime;
+    if (ses.sonraki < simdi + 0.02) ses.sonraki = simdi + 0.06; // küçük tampon: ağ dalgalanmasında kesinti olmasın
+    src.start(ses.sonraki); ses.sonraki += buf.duration;
+    ses.kaynaklar.add(src); src.onended = () => ses && ses.kaynaklar.delete(src);
+  }
+  function sesKomut(metin) {
+    let m; try { m = JSON.parse(metin); } catch { return; }
+    if (m.tur === "kes" && ses) { for (const s of ses.kaynaklar) { try { s.stop(); } catch {} } ses.kaynaklar.clear(); ses.sonraki = 0; }
+  }
+  // Konuşulanlar: yeni satırlar sohbete eklenir (görüşme bitince kalıcı dökümle tamamlanır)
+  async function dokumYokla(son) {
+    const s = son || ses;
+    if (!s || !s.gid) return null;
+    let v;
+    try { v = await istek("/ses/" + encodeURIComponent(s.gid), null, "GET", { "X-Ses-Gizli": s.gizli }); } catch { return null; }
+    const satirlar = v.satirlar || [];
+    for (let i = s.yazilan; i < satirlar.length; i++) {
+      const kim = satirlar[i].konusan === "SERA" ? "sera" : "ben";
+      const son = (depo.mesajlar || []).at(-1);
+      if (s.sonBalon && s.sonKim === kim && son && son.s && son.k === kim && s.sonBalon.isConnected) {
+        // aynı kişinin art arda satırları (konuşma tanıma cümleyi bölebilir) tek balonda
+        son.t += " " + satirlar[i].metin; kaydet();
+        s.sonBalon.replaceChildren(); satirCiz(s.sonBalon, son.t);
+        $("akis").scrollTop = $("akis").scrollHeight;
+        continue;
+      }
+      s.sonBalon = balon(kim, satirlar[i].metin); s.sonBalon.classList.add("ses"); s.sonKim = kim;
+      hatirla(kim, satirlar[i].metin, false, true);
+    }
+    s.yazilan = Math.max(s.yazilan, satirlar.length);
+    return v.durum;
+  }
+  function sesBitir(mesaj) {
+    if (!ses) return;
+    const s = ses; ses = null; s.bitti = true;
+    clearInterval(s.sayac); clearInterval(s.yokla);
+    try { if (s.isleyici) { s.isleyici.port.onmessage = null; s.isleyici.disconnect(); } } catch {}
+    s.akis.getTracks().forEach((t) => t.stop());
+    if (s.ws && s.ws.readyState <= WebSocket.OPEN) s.ws.close();
+    setTimeout(() => s.ctx.close(), 1500); // son cümle çalınabilsin
+    cagriGoster(false);
+    if (!mesaj) return;
+    const sure = s.basla ? " · " + sureMetni((Date.now() - s.basla) / 1000) : "";
+    balon("sistem", "📞 " + mesaj + sure).classList.add("sistem");
+    hatirla("sistem", "📞 " + mesaj + sure, false, true);
+    // Kalıcı döküm: konuşmanın son cümleleri canlı dökümde görünmemiş olabilir
+    (async () => { for (let i = 0; i < 20; i++) { const d = await dokumYokla(s); if (d === "bitti" || d === null) return; await bekle(1500); } })();
+    $("metin").focus();
+  }
+  $("ara").addEventListener("click", sesBaslat);
+  $("cagriBitir").addEventListener("click", () => sesBitir("Görüşmeyi bitirdiniz"));
+  $("cagriSessiz").addEventListener("click", () => {
+    if (!ses) return;
+    ses.sessiz = !ses.sessiz;
+    $("cagriSessiz").textContent = ses.sessiz ? "Sesi aç" : "Sessize al";
+    if (ses.basla) cagriDurum(ses.sessiz ? "Mikrofon kapalı" : "Bağlandı, konuşabilirsiniz");
+  });
+  window.addEventListener("pagehide", () => sesBitir(null));
 
   basla();
   ust({ tur: "hazir", renk: Y.renk, yapi: !!Y.yapi });

@@ -189,7 +189,7 @@
       pencere = document.createElement("iframe");
       pencere.className = "pencere";
       pencere.title = "SERA sohbet";
-      pencere.allow = "display-capture; clipboard-write";
+      pencere.allow = "display-capture; clipboard-write; microphone; autoplay";
       pencere.src = kok + "/widget/" + encodeURIComponent(anahtar);
       golge.appendChild(pencere);
     }

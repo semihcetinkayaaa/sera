@@ -14,11 +14,13 @@ Akış:
 
 import asyncio
 import base64
+import contextlib
 import hmac
 import math
 import re
 import secrets
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -121,6 +123,8 @@ async def yasam(app: FastAPI):
     )
     # Yazılı kanallar (Slack, Teams) aynı agent hazırlığını kullanır
     yazisma.kur(yazisma.Geri(agent_hazirla=slack_agenti, araclar=slack_araclari, talimat=slack_talimati))
+    # Widget'tan sesli görüşme: panelin tarayıcı ses yolunu (/ws/web) kullanır
+    widget_kanali.SES = widget_kanali.SesGeri(ac=widget_ses_ac, canli=CANLI.get)
     slack_kanali.eslestir_arkada()
     yield
     await asterisk_sip.ARI.durdur()
@@ -297,6 +301,11 @@ async def sonuclandir(gid: str) -> None:
 
 async def _sonuclandir(gid: str) -> None:
     calisma = CANLI.pop(gid, {})
+    if bitince := calisma.get("bitince"):  # ör. widget'ın eşzamanlı görüşme sayacı
+        try:
+            bitince(gid)
+        except Exception as e:
+            logger.warning("Görüşme bitiş işlemi çalışmadı: {}", e)
     teknik_log = cagri_log.al(gid)
     async with OturumYapici() as s:
         a = await s.get(Arama, gid)
@@ -340,7 +349,9 @@ async def _sonuclandir(gid: str) -> None:
         kanal_nesnesi = calisma.get("kanal")
         metrikler.gorusme_bitti(
             a,
-            kanal_nesnesi.tur if kanal_nesnesi else (a.kaynak if a.kaynak in ("web", "test") else "yok"),
+            kanal_nesnesi.tur
+            if kanal_nesnesi
+            else (a.kaynak if a.kaynak in ("web", "test", "widget") else "yok"),
             maliyet,
         )
         gorunus = gorunum(a)
@@ -348,7 +359,7 @@ async def _sonuclandir(gid: str) -> None:
     if tur == "kriz":
         if kriz_bildirimi and bildirim_url:
             await kriz_bildir(bildirim_url, gid, *kriz_bildirimi)
-    elif gorunus["kaynak"] != "test":  # test görüşmeleri dışarıya (n8n) bildirilmez
+    elif gorunus["kaynak"] not in ("test", "widget"):  # test ve widget görüşmeleri n8n'e bildirilmez
         await webhooka_gonder(gorunus)
 
 
@@ -823,6 +834,39 @@ async def web_gorusme_baslat(
     return {**gorunum(await arama_getir(a.id)), "ses_yolu": f"/ws/web/{a.id}/{gizli}"}
 
 
+async def widget_ses_ac(
+    *,
+    agent_id: int,
+    ek_talimat: str,
+    musteri: bool,
+    azami_sn: int,
+    bitince: Callable[[str], None],
+    alanlar: dict[str, Any],
+) -> tuple[str, str]:
+    """Web sitesi widget'ından sesli görüşme kaydı (widget_kanali doğrulamayı ve sınırları yapar).
+    Müşteri modunda MCP / ops araçları ve alt agent'lar hiç verilmez (yalnızca bilgi tabanı ve skill'ler)."""
+    async with OturumYapici() as s:
+        agent = await gorusme_agenti(s, await agent_sec(s, agent_id))
+        if musteri:
+            agent = {**agent, "mcp_ops": False, "mcp_purpleline": False, "mcp": [], "_mcp": [], "_alt": []}
+        agent = {**agent, "kisilik": (agent.get("kisilik") or "") + ek_talimat}
+        a = Arama(kaynak="widget", tur="sohbet", agent_id=agent["id"], agent_surum=agent["surum"], **alanlar)
+        s.add(a)
+        await s.commit()
+    gizli = secrets.token_urlsafe(24)
+    CANLI[a.id] = {
+        "gizli": gizli,
+        "ws_baglandi": False,
+        "canli": [],
+        "agent": agent,
+        "azami_sn": azami_sn,
+        "bitince": bitince,
+    }
+    asyncio.create_task(web_baglanmazsa_kapat(a.id))
+    logger.info("📞 Widget sesli görüşmesi açıldı {} ({})", a.id[:8], alanlar.get("kanal_adi"))
+    return a.id, gizli
+
+
 async def tarayici_akisi_dogrula(websocket: WebSocket, gid: str, gizli: str) -> dict | None:
     """Panelden açılan tek kullanımlık WebSocket: gizli anahtar ve kaynak (Origin) doğrulanır."""
     calisma = CANLI.get(gid)
@@ -860,6 +904,16 @@ async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
     )
     baslangic = time.time()
     await guncelle(gid, durum="gorusuluyor", arama_sonucu="web", gorusme_baslangic=simdi())
+    zamanlayici = None
+    if azami := calisma.get("azami_sn"):  # widget: görüşmenin en uzun süresi
+
+        async def sure_doldu() -> None:
+            await asyncio.sleep(azami)
+            logger.info("⏱️ Görüşme {} süre sınırına ulaştı ({} sn)", gid[:8], azami)
+            with contextlib.suppress(Exception):
+                await websocket.close(code=4008)
+
+        zamanlayici = asyncio.create_task(sure_doldu())
 
     def canli_yaz(konusan: str, metin: str, agent: str | None = None) -> None:
         satirlar = calisma["canli"]
@@ -884,6 +938,8 @@ async def web_ses_akisi(websocket: WebSocket, gid: str, gizli: str) -> None:
             kriz_durum=calisma.setdefault("kriz_durum", {}),
         )
     finally:
+        if zamanlayici:
+            zamanlayici.cancel()
         await sonuclandir(gid)
 
 
