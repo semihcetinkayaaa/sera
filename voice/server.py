@@ -52,6 +52,7 @@ import metrikler
 import skiller
 import slack_kanali
 import teams_kanali
+import widget_kanali
 import yazisma
 from agentler import ALANLAR, AgentGirdi, agent_sec, anlik_goruntu, varsayilani_hazirla
 from analiz import webhooka_gonder
@@ -154,12 +155,13 @@ async def slack_agenti(agent_id: int) -> dict[str, Any]:
         return await _zenginlestir(s, await agent_sec(s, agent_id))
 
 
-async def slack_araclari(agent: dict[str, Any], denetci: Any) -> list:
-    """Slack yazışmasında agent'ın araçları: MCP + bilgi tabanı + skill yükleme (telefon araçları yok)."""
+async def slack_araclari(agent: dict[str, Any], denetci: Any, mcp: bool = True) -> list:
+    """Yazışmada (Slack, Teams, widget) agent'ın araçları: MCP + bilgi tabanı + skill yükleme (telefon
+    araçları yok). mcp=False (müşteri widget'ı): MCP / ops araçlarına hiç bağlanılmaz."""
     from bot import araclari_baglan
 
-    mcp = await araclari_baglan(agent)
-    liste = list(mcp.standard_tools if mcp else [])
+    baglanti = await araclari_baglan(agent) if mcp else None
+    liste = list(baglanti.standard_tools if baglanti else [])
     if agent.get("_bilgi"):
         liste.append(
             bilgi.arama_araci(
@@ -191,6 +193,7 @@ app.include_router(kanallar.yonlendirici)
 app.include_router(kaynaklar.yonlendirici)
 app.include_router(asterisk_sip.yonlendirici)
 app.include_router(teams_kanali.yonlendirici)
+app.include_router(widget_kanali.yonlendirici)
 app.include_router(metrikler.yonlendirici)
 
 
@@ -755,7 +758,9 @@ async def ozet(k: Kimlik = Depends(kimlik), s: AsyncSession = Depends(oturum_al)
     gercek = Arama.kaynak != "test"
     aktif = await s.scalar(select(func.count()).where(Arama.durum != "bitti", gercek))
     tumu = list(await s.scalars(select(Arama).where(Arama.olusturma >= otuz_gun, gercek)))
-    son = [a for a in tumu if a.kaynak not in ("slack", "teams")]  # arama sayıları: yazışmalar hariç
+    son = [
+        a for a in tumu if a.kaynak not in ("slack", "teams", "widget")
+    ]  # arama sayıları: yazışmalar hariç
     bugunku = [a for a in son if utc(a.olusturma) >= bugun]
     bugun_tumu = [a for a in tumu if utc(a.olusturma) >= bugun]
 

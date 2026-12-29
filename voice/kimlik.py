@@ -121,6 +121,61 @@ async def yonetici(k: Kimlik = Depends(kimlik)) -> Kimlik:
     return k
 
 
+# ---------------------------------------------------------------- giriş (panel ve widget ortak)
+
+
+def istemci_ip(request: Request) -> str:
+    """Cloudflare / Traefik arkasında gerçek istemci adresi."""
+    return (
+        request.headers.get("cf-connecting-ip")
+        or request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[
+            0
+        ]
+    ).strip()
+
+
+async def kullanici_dogrula(s: AsyncSession, eposta: str, sifre: str, ip: str) -> Kullanici:
+    """E-posta + şifre; hatalı denemeler IP ve e-posta başına sınırlanır. Hata: 401 / 429."""
+    eposta = eposta.lower()
+    _deneme_kontrol(f"ip:{ip}")
+    _deneme_kontrol(f"eposta:{eposta}")
+    k = await s.scalar(select(Kullanici).where(func.lower(Kullanici.eposta) == eposta))
+    if not k or not k.aktif or not sifre_dogru(k.sifre_hash if k else _SAHTE_HASH, sifre):
+        if not k:
+            sifre_dogru(_SAHTE_HASH, sifre)
+        _deneme_ekle(f"ip:{ip}")
+        _deneme_ekle(f"eposta:{eposta}")
+        raise HTTPException(status_code=401, detail="E-posta ya da şifre hatalı")
+    if _hasher.check_needs_rehash(k.sifre_hash):
+        k.sifre_hash = sifre_ozetle(sifre)
+    return k
+
+
+async def oturum_ac(s: AsyncSession, k: Kullanici, sure: timedelta) -> str:
+    """Yeni oturum; ham token yalnızca döner, veritabanında SHA-256 özeti durur."""
+    token = secrets.token_urlsafe(32)
+    s.add(Oturum(kullanici_id=k.id, token_hash=_ozet(token), son_kullanma=simdi() + sure))
+    k.son_giris = simdi()
+    await s.commit()
+    return token
+
+
+async def token_kullanicisi(s: AsyncSession, token: str) -> Kullanici | None:
+    """Oturum token'ının (geçerli, aktif) kullanıcısı."""
+    if not token:
+        return None
+    o = await s.scalar(select(Oturum).where(Oturum.token_hash == _ozet(token)))
+    if o and utc(o.son_kullanma) > simdi() and o.kullanici.aktif:
+        return o.kullanici
+    return None
+
+
+async def oturum_kapat(s: AsyncSession, token: str) -> None:
+    if o := await s.scalar(select(Oturum).where(Oturum.token_hash == _ozet(token))):
+        await s.delete(o)
+        await s.commit()
+
+
 # ---------------------------------------------------------------- uçlar
 
 yonlendirici = APIRouter(prefix="/api/v1")
@@ -161,23 +216,8 @@ def _sifre_kurali(v: str) -> str:
 async def giris(
     istek: GirisIstegi, request: Request, response: Response, s: AsyncSession = Depends(oturum_al)
 ):
-    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0]
-    eposta = istek.eposta.lower()
-    _deneme_kontrol(f"ip:{ip}")
-    _deneme_kontrol(f"eposta:{eposta}")
-    k = await s.scalar(select(Kullanici).where(func.lower(Kullanici.eposta) == eposta))
-    if not k or not k.aktif or not sifre_dogru(k.sifre_hash if k else _SAHTE_HASH, istek.sifre):
-        if not k:
-            sifre_dogru(_SAHTE_HASH, istek.sifre)
-        _deneme_ekle(f"ip:{ip}")
-        _deneme_ekle(f"eposta:{eposta}")
-        raise HTTPException(status_code=401, detail="E-posta ya da şifre hatalı")
-    token = secrets.token_urlsafe(32)
-    s.add(Oturum(kullanici_id=k.id, token_hash=_ozet(token), son_kullanma=simdi() + OTURUM_SURESI))
-    k.son_giris = simdi()
-    if _hasher.check_needs_rehash(k.sifre_hash):
-        k.sifre_hash = sifre_ozetle(istek.sifre)
-    await s.commit()
+    k = await kullanici_dogrula(s, istek.eposta, istek.sifre, istemci_ip(request))
+    token = await oturum_ac(s, k, OTURUM_SURESI)
     response.set_cookie(
         CEREZ,
         token,

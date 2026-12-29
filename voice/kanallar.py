@@ -203,6 +203,12 @@ async def baglanti_testi(k: Kanal) -> None:
         await slack_kanali.baglanti_testi(k)
         logger.info("Kanal {} testi: {}", k.ad, k.durum)
         return
+    if k.tur == "widget":
+        import widget_kanali
+
+        await widget_kanali.baglanti_testi(k)
+        logger.info("Kanal {} testi: {}", k.ad, k.durum)
+        return
     if k.tur == "teams":
         import teams_kanali
 
@@ -246,13 +252,26 @@ async def baglanti_testi(k: Kanal) -> None:
 
 
 TELEFON_TURLERI = ("twilio", "sip")
-YAZILI_TURLER = ("slack", "teams")
+YAZILI_TURLER = ("slack", "teams", "widget")
 KANAL_TURLERI = (*TELEFON_TURLERI, *YAZILI_TURLER)
 SLACK_ALANLARI = ("agent_id", "izinli_kanallar", "izinli_kisiler")
 TEAMS_ALANLARI = ("app_id", "tenant_id", "agent_id", "izinli_kanallar", "izinli_kisiler", "web_chat")
 _SLACK_HEDEF = re.compile(r"^(#?[a-z0-9._-]{1,80}|[CGUW][A-Z0-9]{6,20}|[^@\s]{1,64}@[^@\s]{1,190})$")
 _GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _TEAMS_KANAL = re.compile(r"^19:[^\s;@]{1,200}@thread\.[a-z0-9]{1,20}$", re.I)
+WIDGET_ALANLARI = (
+    "mod",
+    "agent_id",
+    "izinli_alanlar",
+    "baslik",
+    "karsilama",
+    "renk",
+    "ekran_goruntusu",
+    "gunluk_sinir",
+)
+_ALAN = re.compile(
+    r"^https?://(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$"
+)
 _EPOSTA = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}$")
 SIP_ALANLARI = ("sunucu", "port", "tasima", "kullanici", "kayit", "from_kullanici", "numara_bicimi", "codec")
 _HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
@@ -261,7 +280,7 @@ _SIP_KULLANICI = re.compile(r"^[A-Za-z0-9_.+-]{1,64}$")
 
 class KanalGirdi(BaseModel):
     ad: str = Field(min_length=2, max_length=80)
-    tur: Literal["twilio", "sip", "slack", "teams"] = "twilio"
+    tur: Literal["twilio", "sip", "slack", "teams", "widget"] = "twilio"
     numara: str | None = None
     calma_sn: int = Field(default=30, ge=10, le=60)
     dakika_fiyati: float | None = Field(default=None, ge=0, le=5)
@@ -299,7 +318,22 @@ class KanalGirdi(BaseModel):
     teams_web_chat: bool = Field(
         default=False, description="Azure 'Web Sohbetinde Test Et' mesajlarına cevap"
     )
-    # Slack ve Teams
+    # Web sitesi widget'ı
+    widget_mod: Literal["ic", "musteri"] = Field(
+        default="musteri", description="ic: SERA girişi; musteri: açık"
+    )
+    widget_alanlar: list[str] = Field(
+        default_factory=list, max_length=30, description="Gömülebileceği siteler (https://ornek.com)"
+    )
+    widget_baslik: str = Field(default="SERA", min_length=1, max_length=60)
+    widget_karsilama: str = Field(default="Merhaba! Size nasıl yardımcı olabilirim?", max_length=300)
+    widget_renk: str = Field(default="#4F46E5", pattern=r"^#[0-9a-fA-F]{6}$")
+    widget_ekran: bool = Field(default=True, description="Ekran görüntüsü düğmesi")
+    widget_gunluk_sinir: int = Field(default=300, ge=10, le=100000, description="Müşteri modu: günlük mesaj")
+    widget_anahtar_yenile: bool = Field(
+        default=False, description="Gömme anahtarını yenile (eski kod çalışmaz)"
+    )
+    # Slack, Teams ve widget
     agent_id: int | None = Field(default=None, description="Slack / Teams'te cevap verecek agent")
     izinli_kanallar: list[str] = Field(
         default_factory=list, max_length=50, description="Slack: #ad ya da C…; Teams: 19:… ya da ekip kimliği"
@@ -330,6 +364,25 @@ class KanalGirdi(BaseModel):
             if x and x not in temiz:
                 temiz.append(x)
         return temiz
+
+    @field_validator("widget_alanlar")
+    @classmethod
+    def _widget_alanlar(cls, v: list[str]) -> list[str]:
+        temiz = []
+        for x in v:
+            x = x.strip().lower().rstrip("/")
+            if not x:
+                continue
+            if not _ALAN.match(x):
+                raise ValueError(f"Site adresi https://alan.com biçiminde olmalı (yol olmadan): {x[:60]}")
+            if x not in temiz:
+                temiz.append(x)
+        return temiz
+
+    @field_validator("widget_baslik", "widget_karsilama")
+    @classmethod
+    def _widget_metin(cls, v: str) -> str:
+        return re.sub(r"[\x00-\x1f]", " ", v).strip()
 
     @field_validator("teams_app_id", "teams_tenant_id")
     @classmethod
@@ -385,6 +438,12 @@ class KanalGirdi(BaseModel):
             for x in self.izinli_kanallar + self.izinli_kisiler:
                 if not _SLACK_HEDEF.match(x):
                     raise ValueError(f"Geçersiz Slack kanalı/kişisi: {x[:40]}")
+            return self
+        if self.tur == "widget":
+            if not self.agent_id:
+                raise ValueError("Widget için cevap verecek agent seçilmeli")
+            if not self.widget_alanlar:
+                raise ValueError("Widget'ın ekleneceği en az bir site adresi gerekli (ör. https://ornek.com)")
             return self
         if self.tur == "teams":
             if not self.agent_id:
@@ -444,6 +503,17 @@ class KanalGirdi(BaseModel):
 def _ayarlar(g: KanalGirdi) -> dict[str, Any]:
     if g.tur == "slack":
         return {x: getattr(g, x) for x in SLACK_ALANLARI}
+    if g.tur == "widget":
+        return {
+            "mod": g.widget_mod,
+            "agent_id": g.agent_id,
+            "izinli_alanlar": g.widget_alanlar,
+            "baslik": g.widget_baslik,
+            "karsilama": g.widget_karsilama,
+            "renk": g.widget_renk,
+            "ekran_goruntusu": g.widget_ekran,
+            "gunluk_sinir": g.widget_gunluk_sinir,
+        }
     if g.tur == "teams":
         return {
             "app_id": g.teams_app_id,
@@ -486,6 +556,16 @@ def _gorunum(k: Kanal, kullanim: int = 0) -> dict[str, Any]:
             "sifre_maskeli": maske(teams_kanali.gizli_coz(k).get("sifre")),
             "mesaj_adresi": teams_kanali.mesaj_adresi(k.id),
         }
+    widget = None
+    if k.tur == "widget":
+        import widget_kanali
+
+        anahtar = ay.get("anahtar") or ""
+        widget = {x: ay.get(x) for x in WIDGET_ALANLARI} | {
+            "anahtar": anahtar,
+            "gomme_kodu": widget_kanali.gomme_kodu(anahtar),
+            "deneme_adresi": f"{widget_kanali.genel_adres()}/widget-deneme/{anahtar}",
+        }
     return {
         "id": k.id,
         "ad": k.ad,
@@ -493,6 +573,7 @@ def _gorunum(k: Kanal, kullanim: int = 0) -> dict[str, Any]:
         "sip": sip,
         "slack": slack,
         "teams": teams,
+        "widget": widget,
         "account_sid": ay.get("account_sid"),
         "auth_token_maskeli": maske(coz(k.gizli)) if k.gizli and k.tur == "twilio" else None,
         "numara": ay.get("numara"),
@@ -559,6 +640,8 @@ async def kanal_ekle(
                 status_code=422, detail="Slack için Bot token (xoxb-) ve App token (xapp-) gerekli"
             )
         await _agent_var_mi(s, g.agent_id)
+    if g.tur == "widget":
+        await _agent_var_mi(s, g.agent_id)
     if g.tur == "teams":
         if not g.teams_sifre:
             raise HTTPException(status_code=422, detail="Teams için istemci secret'ı gerekli")
@@ -573,9 +656,12 @@ async def kanal_ekle(
         if g.tur == "twilio"
         else g.sifre
     )
-    kn = Kanal(
-        ad=g.ad, tur=g.tur, ayarlar=_ayarlar(g), gizli=sifrele(gizli) if gizli else None, aktif=g.aktif
-    )
+    ayarlar = _ayarlar(g)
+    if g.tur == "widget":
+        import widget_kanali
+
+        ayarlar["anahtar"] = widget_kanali.yeni_anahtar()
+    kn = Kanal(ad=g.ad, tur=g.tur, ayarlar=ayarlar, gizli=sifrele(gizli) if gizli else None, aktif=g.aktif)
     s.add(kn)
     await s.flush()
     await baglanti_testi(kn)
@@ -596,6 +682,14 @@ async def kanal_guncelle(
     eski = dict(kn.ayarlar or {})
     kn.ad, kn.aktif = g.ad, g.aktif
     kn.ayarlar = _ayarlar(g)
+    if g.tur == "widget":
+        import widget_kanali
+
+        kn.ayarlar["anahtar"] = (
+            widget_kanali.yeni_anahtar()
+            if g.widget_anahtar_yenile or not eski.get("anahtar")
+            else eski["anahtar"]
+        )
     if g.tur == "slack":
         import slack_kanali
 
@@ -603,6 +697,9 @@ async def kanal_guncelle(
         mevcut = slack_kanali.gizli_coz(kn)
         yeni = {"bot": g.slack_bot_token or mevcut.get("bot"), "app": g.slack_app_token or mevcut.get("app")}
         yeni_gizli = json.dumps(yeni) if yeni != mevcut else None
+    elif g.tur == "widget":
+        await _agent_var_mi(s, g.agent_id)
+        yeni_gizli = None
     elif g.tur == "teams":
         await _agent_var_mi(s, g.agent_id)
         yeni_gizli = json.dumps({"sifre": g.teams_sifre}) if g.teams_sifre else None
@@ -614,7 +711,15 @@ async def kanal_guncelle(
         kn.gizli = None
     kn.guncelleme = simdi()
     # Bağlantıyı etkileyen bir şey değiştiyse yeniden denenir
-    anahtarlar = ("account_sid", "numara", *SIP_ALANLARI, *SLACK_ALANLARI, *TEAMS_ALANLARI)
+    anahtarlar = (
+        "account_sid",
+        "numara",
+        *SIP_ALANLARI,
+        *SLACK_ALANLARI,
+        *TEAMS_ALANLARI,
+        *WIDGET_ALANLARI,
+        "anahtar",
+    )
     if yeni_gizli or g.sifre_sil or any(eski.get(x) != kn.ayarlar.get(x) for x in anahtarlar):
         await baglanti_testi(kn)
     await s.commit()

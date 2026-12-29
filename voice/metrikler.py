@@ -41,6 +41,12 @@ TEAMS_MESAJ = Counter("sera_teams_mesaj", "Teams mesajları", ["kanal", "sonuc"]
 TEAMS_SURE = Histogram(
     "sera_teams_cevap_suresi_saniye", "Teams mesajına cevap süresi", buckets=(1, 2, 4, 6, 10, 15, 20, 30, 60)
 )
+WIDGET_MESAJ = Counter("sera_widget_mesaj", "Web widget mesajları", ["kanal", "sonuc"])
+WIDGET_SURE = Histogram(
+    "sera_widget_cevap_suresi_saniye",
+    "Widget mesajına cevap süresi",
+    buckets=(1, 2, 4, 6, 10, 15, 20, 30, 60),
+)
 BASLANGIC = Gauge("sera_baslangic_zamani_saniye", "SERA'nın açıldığı an (unix)")
 BASLANGIC.set(time.time())
 
@@ -91,6 +97,7 @@ def _kalem(ad: str) -> str:
         "alt_agent",
         "slack",
         "teams",
+        "widget",
         "konusma_llm",
     ):
         if anahtar in ad:
@@ -124,10 +131,11 @@ def yazili_mesaj(kaynak: str, kanal: str, sonuc: str, sure: float | None = None)
     if kaynak == "slack":
         slack_mesaji(kanal, sonuc, sure)
         return
+    sayac, sure_ol = (WIDGET_MESAJ, WIDGET_SURE) if kaynak == "widget" else (TEAMS_MESAJ, TEAMS_SURE)
     try:
-        TEAMS_MESAJ.labels(kanal[:60], sonuc).inc()
+        sayac.labels(kanal[:60], sonuc).inc()
         if sure is not None:
-            TEAMS_SURE.observe(sure)
+            sure_ol.observe(sure)
     except Exception:
         pass
 

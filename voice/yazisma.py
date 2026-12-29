@@ -19,7 +19,7 @@ TUR_SINIRI = 8  # bir mesaj için en fazla araç turu
 @dataclass
 class Geri:
     agent_hazirla: Callable[[int], Awaitable[dict[str, Any]]]  # agent_id → çalışma agent'ı (_mcp, _bilgi…)
-    araclar: Callable[[dict[str, Any], Any], Awaitable[list]]  # (agent, denetci) → FunctionSchema listesi
+    araclar: Callable[..., Awaitable[list]]  # (agent, denetci, mcp=True) → FunctionSchema listesi
     talimat: Callable[[dict[str, Any]], str]  # agent → sistem talimatı (kişilik + kurallar + skill'ler)
 
 
@@ -68,10 +68,20 @@ async def _arac(f: Any, cagri: Any) -> str:
 
 
 async def yazili_cevap(
-    agent_id: int, gecmis: list[dict[str, Any]], metin: str, kanal_notu: str, kalem: str, kanal_adi: str
+    agent_id: int,
+    gecmis: list[dict[str, Any]],
+    metin: str,
+    kanal_notu: str,
+    kalem: str,
+    kanal_adi: str,
+    *,
+    gorsel: tuple[str, str] | None = None,
+    mcp: bool = True,
 ) -> tuple[str, dict[str, Any]]:
     """Bir yazılı mesajın cevabı. gecmis: önceki mesajlar (Claude biçiminde, user ile başlar).
-    kalem: maliyet kaleminin öneki (slack_llm, teams_llm); kanal_adi: talimatta geçen ad (Slack, Teams)."""
+    kalem: maliyet kaleminin öneki (slack_llm, teams_llm); kanal_adi: talimatta geçen ad (Slack, Teams).
+    gorsel: (media_type, base64) ekran görüntüsü, yalnızca bu mesajla gönderilir (geçmişe girmez).
+    mcp=False: agent'ın MCP (ops) araçları verilmez; yalnızca bilgi tabanı ve skill'ler (müşteri sohbeti)."""
     from guardlar import Denetci, hazir_cumle
 
     agent = await GERI.agent_hazirla(agent_id)
@@ -81,7 +91,7 @@ async def yazili_cevap(
     ozet: dict[str, Any] = {"agent": agent, "araclar": [], "maliyet": 0.0, "kalemler": {}, "denetim": denetim}
     if engel:
         return hazir_cumle(engel), ozet
-    semalar = await GERI.araclar(agent, denetci)
+    semalar = await GERI.araclar(agent, denetci, mcp=mcp)
     araclar = {f.name: f for f in semalar}
     try:
         tanimlar = [
@@ -96,9 +106,15 @@ async def yazili_cevap(
             }
             for f in semalar
         ]
-        mesajlar = list(gecmis) + [{"role": "user", "content": temiz}]
+        icerik: Any = temiz
+        if gorsel:
+            icerik = [
+                {"type": "image", "source": {"type": "base64", "media_type": gorsel[0], "data": gorsel[1]}},
+                {"type": "text", "text": temiz},
+            ]
+        mesajlar = list(gecmis) + [{"role": "user", "content": icerik}]
         if mesajlar[0]["role"] != "user":
-            mesajlar = [{"role": "user", "content": temiz}]
+            mesajlar = [{"role": "user", "content": icerik}]
         la = agent.get("llm") or {}
         ozel_model = str(agent.get("model") or "").startswith(
             "k"
@@ -174,6 +190,7 @@ async def gorusme_kaydet(
     cevap: str,
     ozet: dict[str, Any],
     oda: str | None = None,
+    soru_ek: dict[str, Any] | None = None,
 ) -> str:
     """Yazışmanın Geçmiş kaydını oluşturur (arama_id yoksa) ya da günceller; kaydın id'sini döner.
     etiket: Geçmiş'te numara yerine görünen kısa ad (ör. "Slack · DM"). oda: kanalın konuşma anahtarı."""
@@ -204,7 +221,7 @@ async def gorusme_kaydet(
         ad = agent.get("ad")
         a.dokum = [
             *(a.dokum or []),
-            {"konusan": "Kullanıcı", "metin": soru, "sn": sn},
+            {"konusan": "Kullanıcı", "metin": soru, "sn": sn, **(soru_ek or {})},
             {"konusan": "SERA", "metin": cevap, "sn": sn, "agent": ad},
         ]
         a.kullanilan_araclar = sorted(set((a.kullanilan_araclar or []) + ozet["araclar"]))
@@ -217,7 +234,7 @@ async def gorusme_kaydet(
         a.maliyet = m
         a.sure_sn = int(sn)
         a.bitis = simdi()
-        ad_kanal = {"slack": "Slack", "teams": "Teams"}.get(kaynak, kaynak)
+        ad_kanal = {"slack": "Slack", "teams": "Teams", "widget": "Widget"}.get(kaynak, kaynak)
         a.analiz = {"ozet": f"{ad_kanal} yazışması ({len(a.dokum) // 2} mesaj): {soru[:150]}"}
         await s.commit()
         return a.id
